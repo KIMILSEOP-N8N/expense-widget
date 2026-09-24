@@ -1,0 +1,9 @@
+# Xcode 개인 설정·빌드 산출물
+xcuserdata/
+*.xcuserstate
+DerivedData/
+build/
+.DS_Store
+
+# 비밀값 — 저장소에는 Secrets.swift.example만 올린다
+ExpenseWidget/Secrets.swift

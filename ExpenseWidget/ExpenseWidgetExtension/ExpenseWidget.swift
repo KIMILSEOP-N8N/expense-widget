@@ -1,0 +1,475 @@
+import WidgetKit
+import SwiftUI
+
+// MARK: - 타임라인
+
+struct ExpenseEntry: TimelineEntry {
+    let date: Date
+    let summary: Summary?
+    let errorText: String?
+
+    static func placeholder() -> ExpenseEntry {
+        ExpenseEntry(date: Date(), summary: .placeholder, errorText: nil)
+    }
+}
+
+struct ExpenseProvider: TimelineProvider {
+    func placeholder(in context: Context) -> ExpenseEntry {
+        .placeholder()
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (ExpenseEntry) -> Void) {
+        // 위젯 갤러리에서 고를 때는 항상 예쁜 더미를 보여줍니다.
+        if context.isPreview {
+            completion(.placeholder())
+            return
+        }
+        completion(ExpenseEntry(date: Date(),
+                                summary: SharedStore.shared.cachedSummary ?? .placeholder,
+                                errorText: nil))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<ExpenseEntry>) -> Void) {
+        Task {
+            let store = SharedStore.shared
+            var entry: ExpenseEntry
+
+            do {
+                let summary = try await APIClient.shared.fetchSummary()
+                entry = ExpenseEntry(date: Date(), summary: summary, errorText: nil)
+            } catch {
+                // 실패해도 마지막으로 받아둔 값을 계속 보여줍니다.
+                let message = (error as? APIError)?.errorDescription ?? error.localizedDescription
+                store.lastError = message
+                entry = ExpenseEntry(date: Date(), summary: store.cachedSummary, errorText: message)
+            }
+
+            // 서버가 매시간 갱신하므로 위젯도 30분 간격이면 충분합니다.
+            let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
+            completion(Timeline(entries: [entry], policy: .after(next)))
+        }
+    }
+}
+
+// MARK: - 위젯 정의
+
+struct ExpenseWidget: Widget {
+    let kind = "ExpenseWidget"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: ExpenseProvider()) { entry in
+            ExpenseWidgetView(entry: entry)
+                // 투명 배경. iOS 17+ 는 containerBackground 선언 자체가 필수라 생략할 수 없다.
+                // ⚠ 실기기 실측(2026-08-27): 완전히 투명한 Color.clear(알파 0)를 주면
+                //   iOS가 "배경을 안 준 것"으로 취급해 검정 계열 기본 머티리얼로 대체해버렸다
+                //   (Reduce Transparency·위젯 테마 둘 다 기본값인데도 재현됨).
+                //   알파를 0이 아닌 극히 작은 값으로 주면 "배경을 줬다"고 인식해 진짜로 투명해진다.
+                .containerBackground(Color.black.opacity(0.001), for: .widget)
+        }
+        .configurationDisplayName("이번 달 지출")
+        .description("매월 1일부터 지금까지 카드·계좌에서 나간 금액을 보여줍니다.")
+        .supportedFamilies([
+            .systemSmall, .systemMedium, .systemLarge,
+            .accessoryCircular, .accessoryRectangular, .accessoryInline,   // 잠금화면
+        ])
+    }
+}
+
+@main
+struct ExpenseWidgetBundle: WidgetBundle {
+    var body: some Widget {
+        ExpenseWidget()
+    }
+}
+
+// MARK: - 루트 뷰
+
+struct ExpenseWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: ExpenseEntry
+
+    var body: some View {
+        if let summary = entry.summary {
+            switch family {
+            case .systemSmall:  SmallView(summary: summary, isStale: entry.errorText != nil)
+            case .systemMedium: MediumView(summary: summary, isStale: entry.errorText != nil)
+            case .accessoryCircular:    AccessoryCircularView(summary: summary)
+            case .accessoryRectangular: AccessoryRectangularView(summary: summary)
+            case .accessoryInline:      AccessoryInlineView(summary: summary)
+            default:             LargeView(summary: summary, isStale: entry.errorText != nil)
+            }
+        } else {
+            EmptyStateView(message: entry.errorText ?? "앱을 열어 서버 주소와 토큰을 입력하세요.")
+        }
+    }
+}
+
+// MARK: - 잠금화면 (accessory 계열)
+//
+// 잠금화면 위젯은 색을 지정해도 iOS가 무시하고 자체 "vibrant"(단색·반투명) 렌더링으로
+// 강제 변환한다 — 홈 화면과 달리 흰색·볼드 지정이 안 먹는 게 정상이다. 그래서 색은
+// 아예 안 주고 시스템 기본(.primary)에 맡긴다. 공간이 극히 좁아 축약 표기(Won.compact)를 쓴다.
+// containerBackground는 상위(ExpenseWidget.body)에서 한 번만 적용하면 되므로 여기선 안 붙인다.
+
+struct AccessoryCircularView: View {
+    let summary: Summary
+
+    // 텍스트 라벨("지출") 대신 아이콘. 다른 잠금화면 위젯들(하트+숫자 등)과 스타일을 맞췄다.
+    // 아이콘만 바꾸고 싶으면 systemName 문자열만 교체하면 됨 — 예: "creditcard.fill", "banknote.fill"
+    var body: some View {
+        VStack(spacing: 1) {
+            Image(systemName: "wonsign.circle.fill")
+                .font(.system(size: 11))
+            Text(Won.compact(summary.displayTotal))
+                .font(.system(size: 14, weight: .regular, design: .rounded))   // 옆 위젯(하트+숫자)과 굵기 맞춤
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+        }
+    }
+}
+
+struct AccessoryRectangularView: View {
+    let summary: Summary
+
+    // 라벨·축약 없이 "₩전체숫자" 한 줄만 (사용자 요청, 2026-08-27).
+    var body: some View {
+        Text("₩\(Won.plain(summary.displayTotal))")
+            .font(.system(size: 20, weight: .bold, design: .rounded))
+            .monospacedDigit()
+            .minimumScaleFactor(0.5)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct AccessoryInlineView: View {
+    let summary: Summary
+
+    var body: some View {
+        Text("지출 \(Won.compact(summary.displayTotal))원")
+    }
+}
+
+// MARK: - Small
+
+struct SmallView: View {
+    let summary: Summary
+    let isStale: Bool
+
+    // 숫자만. 라벨·단위·예산바를 모두 뺀 형태 (사용자 요청).
+    // 조회 실패 시에만 ⚠ 를 붙인다 — 총액이 조용히 낮아지는 것을 모르면 안 되기 때문.
+    //
+    // ── 글꼴을 바꾸려면 아래 3개만 고치면 됩니다 ──
+    //   design: .rounded(둥근) / .default(기본) / .monospaced(고정폭) / .serif(명조)
+    //   커스텀 폰트를 쓰려면 .system(...) 대신 .custom("폰트이름", size: bareSize)
+    //   ⚠ 커스텀 폰트는 폰트 파일을 위젯 타깃에도 포함하고 Info.plist 의
+    //     UIAppFonts 에 등록해야 위젯에서 보입니다(앱 타깃만 넣으면 안 나옴).
+    private let bareSize: CGFloat = 22
+    private let bareWeight: Font.Weight = .bold   // 사용자 요청: 볼드체
+    private let bareDesign: Font.Design = .rounded
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+
+            // displayTotal = 서버가 계산한 widgetTotal(주거/공과금 뺀 값), 없으면 total로 폴백.
+            Text(Won.plain(summary.displayTotal))   // 콤마만, "원" 없음
+                .font(.system(size: bareSize, weight: bareWeight, design: bareDesign))
+                .monospacedDigit()           // 금액이 바뀔 때 자릿수가 흔들리지 않게
+                .minimumScaleFactor(0.5)
+                .lineLimit(1)
+                .foregroundStyle(.white)     // 사용자 요청: 흰색. 투명 배경이라 밝은 벽지에선 묻힐 수 있음
+                .shadow(color: .black.opacity(0.45), radius: 3, x: 0, y: 1)
+
+            if isStale || summary.needsAttention {
+                Text("⚠")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(.top, 4)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+// MARK: - Medium
+
+struct MediumView: View {
+    let summary: Summary
+    let isStale: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 0) {
+                HeaderLabel(summary: summary, isStale: isStale)
+
+                Spacer(minLength: 6)
+
+                Text(Won.plain(summary.total))
+                    .font(.system(size: 26, weight: .bold, design: .rounded))
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+
+                Text("\(summary.transactionCount)건 · 하루 평균 \(Won.compact(summary.dailyAverage))원")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 2)
+
+                Spacer(minLength: 6)
+
+                if summary.budget > 0 {
+                    BudgetBar(summary: summary)
+                } else {
+                    Label("이달 예상 \(Won.compact(summary.projectedMonth))원",
+                          systemImage: "chart.line.uptrend.xyaxis")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("카테고리")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+
+                if summary.byCategory.isEmpty {
+                    Text("내역 없음")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                } else {
+                    ForEach(summary.byCategory.prefix(4)) { cat in
+                        CategoryRow(category: cat, maxAmount: summary.byCategory.first?.amount ?? 1)
+                    }
+                }
+            }
+            .frame(width: 140, alignment: .leading)
+        }
+    }
+}
+
+// MARK: - Large
+
+struct LargeView: View {
+    let summary: Summary
+    let isStale: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                HeaderLabel(summary: summary, isStale: isStale)
+                Spacer()
+                if summary.todayTotal > 0 {
+                    Text("오늘 \(Won.compact(summary.todayTotal))원")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack(alignment: .lastTextBaseline, spacing: 6) {
+                Text(Won.plain(summary.total))
+                    .font(.system(size: 32, weight: .bold, design: .rounded))
+                    .minimumScaleFactor(0.5)
+                    .lineLimit(1)
+                Text("원")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+
+            if summary.budget > 0 {
+                BudgetBar(summary: summary)
+            }
+
+            DailyChart(days: summary.byDay)
+                .frame(height: 52)
+
+            Divider().opacity(0.4)
+
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(summary.recent.prefix(5)) { tx in
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(color(for: tx.category ?? "기타"))
+                            .frame(width: 6, height: 6)
+                        Text(tx.merchant)
+                            .font(.system(size: 12))
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        Text(Won.plain(tx.amount))
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                        Text(tx.shortDate)
+                            .font(.system(size: 10))
+                            .foregroundStyle(.tertiary)
+                            .frame(width: 34, alignment: .trailing)
+                    }
+                }
+                if summary.recent.isEmpty {
+                    Text("이번 달 내역이 아직 없습니다.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+// MARK: - 공통 조각
+
+struct HeaderLabel: View {
+    let summary: Summary
+    let isStale: Bool
+
+    private var monthText: String {
+        let month = Int(summary.periodStart.split(separator: "-").dropFirst().first ?? "") ?? 0
+        return month > 0 ? "\(month)월 지출" : "이번 달 지출"
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(monthText)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.secondary)
+            if isStale || summary.needsAttention {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 9))
+                    .foregroundStyle(.orange)
+            }
+        }
+    }
+}
+
+// BudgetBar 와 color(for:) 는 앱에서도 쓰므로 Shared/SharedViews.swift 에 있습니다.
+
+struct CategoryRow: View {
+    let category: CategoryTotal
+    let maxAmount: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text(category.name)
+                    .font(.system(size: 10, weight: .medium))
+                    .lineLimit(1)
+                Spacer(minLength: 2)
+                Text(Won.compact(category.amount))
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            GeometryReader { geo in
+                Capsule()
+                    .fill(color(for: category.name))
+                    .frame(width: max(2, geo.size.width * ratio))
+            }
+            .frame(height: 3)
+        }
+    }
+
+    private var ratio: Double {
+        maxAmount > 0 ? Double(category.amount) / Double(maxAmount) : 0
+    }
+}
+
+struct DailyChart: View {
+    let days: [DayTotal]
+
+    private var maxAmount: Int {
+        max(days.map(\.amount).max() ?? 1, 1)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            GeometryReader { geo in
+                let count = max(days.count, 1)
+                let spacing: CGFloat = count > 20 ? 1.5 : 3
+                let barWidth = max(1.5, (geo.size.width - spacing * CGFloat(count - 1)) / CGFloat(count))
+
+                HStack(alignment: .bottom, spacing: spacing) {
+                    ForEach(days) { day in
+                        let ratio = Double(day.amount) / Double(maxAmount)
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(day.amount == 0
+                                  ? Color.primary.opacity(0.08)
+                                  : Color.accentColor.opacity(0.35 + 0.65 * ratio))
+                            .frame(width: barWidth,
+                                   height: max(2, geo.size.height * ratio))
+                    }
+                }
+                .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+
+            HStack {
+                Text("1일")
+                Spacer()
+                Text("\(days.last?.dayOfMonth ?? 0)일")
+            }
+            .font(.system(size: 8))
+            .foregroundStyle(.tertiary)
+        }
+    }
+}
+
+struct EmptyStateView: View {
+    let message: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: "wonsign.circle")
+                .font(.system(size: 20))
+                .foregroundStyle(.secondary)
+            Text("설정 필요")
+                .font(.system(size: 13, weight: .semibold))
+            Text(message)
+                .font(.system(size: 10))
+                .foregroundStyle(.secondary)
+                .lineLimit(4)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Xcode 프리뷰
+
+#Preview("Small", as: .systemSmall) {
+    ExpenseWidget()
+} timeline: {
+    ExpenseEntry.placeholder()
+}
+
+#Preview("Medium", as: .systemMedium) {
+    ExpenseWidget()
+} timeline: {
+    ExpenseEntry.placeholder()
+}
+
+#Preview("Large", as: .systemLarge) {
+    ExpenseWidget()
+} timeline: {
+    ExpenseEntry.placeholder()
+}
+
+// 잠금화면 미리보기 — 실제 아이폰에 설치 안 해도 Xcode 캔버스(Editor ▸ Canvas, ⌥⌘Return)에서
+// 바로 확인 가능. 아이콘·폰트·크기 실험할 때 이걸로 먼저 보고 마음에 들면 실기기에 설치할 것.
+#Preview("Circular", as: .accessoryCircular) {
+    ExpenseWidget()
+} timeline: {
+    ExpenseEntry.placeholder()
+}
+
+#Preview("Rectangular", as: .accessoryRectangular) {
+    ExpenseWidget()
+} timeline: {
+    ExpenseEntry.placeholder()
+}
+
+#Preview("Inline", as: .accessoryInline) {
+    ExpenseWidget()
+} timeline: {
+    ExpenseEntry.placeholder()
+}
+ 

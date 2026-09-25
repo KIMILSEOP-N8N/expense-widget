@@ -41,9 +41,65 @@ enum Won {
     }
 }
 
+/// 결제수단 이름을 화면용으로 짧게. 뱅크샐러드와 결제 문자가 같은 카드를 다르게 부르는 것도 맞춘다
+/// (문자 "현대카드" ↔ 뱅크샐러드 "네이버 현대카드", 문자 "국민은행" ↔ 뱅크샐러드 "KB종합통장-저축예금").
+/// preflight.html 의 sourceLabel() 과 같은 규칙.
+enum SourceName {
+    static func display(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespaces)
+        for prefix in ["(신) ", "(구) "] where s.hasPrefix(prefix) { s.removeFirst(prefix.count) }
+        // "네이버페이 간편결제(포인트)" → "네이버페이 포인트"
+        if let open = s.range(of: " 간편결제("), s.hasSuffix(")") {
+            s = String(s[..<open.lowerBound]) + " " + String(s[open.upperBound..<s.index(before: s.endIndex)])
+        }
+        s = s.replacingOccurrences(of: " 간편결제", with: "")
+        if s.hasSuffix("현대카드") { return "현대카드" }
+        if (s.contains("통장") || s.contains("예금")) && (s.hasPrefix("KB") || s.contains("국민")) { return "국민은행" }
+        return s.isEmpty ? raw : s
+    }
+}
+
+/// 한국 시각(KST) 기준 날짜 계산 — 서버 요약의 날짜·시각은 전부 KST다.
+enum KST {
+    static let calendar: Calendar = {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Seoul") ?? .current
+        return cal
+    }()
+
+    /// "2026-09-24T19:29:24+09:00" / "2026-09-25T00:00:01.836Z" 둘 다 읽는다
+    static func parse(_ iso: String?) -> Date? {
+        guard let iso, !iso.isEmpty else { return nil }
+        let withFraction = ISO8601DateFormatter()
+        withFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return withFraction.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+    }
+
+    /// 24시간 단위가 아니라 KST 날짜 기준(어젯밤 → 1)
+    static func daysAgo(_ date: Date, now: Date = Date()) -> Int {
+        let a = calendar.startOfDay(for: date), b = calendar.startOfDay(for: now)
+        return calendar.dateComponents([.day], from: a, to: b).day ?? 0
+    }
+
+    /// "9/24 19:29"
+    static func short(_ date: Date) -> String {
+        let c = calendar.dateComponents([.month, .day, .hour, .minute], from: date)
+        return String(format: "%d/%d %02d:%02d", c.month ?? 0, c.day ?? 0, c.hour ?? 0, c.minute ?? 0)
+    }
+}
+
 enum CategoryPalette {
+    /// 자주 나오는 카테고리는 색을 고정해 서로 안 겹치게 한다 — 색이 8개뿐이라 해시만 쓰면 큰 카테고리끼리
+    /// 같은 색이 나온다(2026-09-25 도넛에서 주거/공과금·쇼핑이 둘 다 빨강). 인덱스 = 팔레트 순서
+    /// (0 파랑·1 주황·2 청록·3 호박·4 분홍·5 초록·6 보라·7 빨강). preflight.html 의 FIXED_CAT_COLORS 와 같게.
+    static let fixed: [String: Int] = [
+        "마트/장보기": 0, "식비": 1, "교육/학습": 2, "카페": 3,
+        "통신": 4, "구독/디지털": 5, "주거/공과금": 6, "쇼핑": 7,
+    ]
+
     /// 카테고리 이름을 색 인덱스(0~7)로. 같은 이름은 항상 같은 색이 나옵니다.
     static func index(for name: String) -> Int {
+        if let pinned = fixed[name] { return pinned }
         var hash: UInt64 = 5381
         for byte in name.utf8 {
             hash = (hash &* 33) &+ UInt64(byte)

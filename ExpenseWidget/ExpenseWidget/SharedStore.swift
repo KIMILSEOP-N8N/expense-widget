@@ -3,11 +3,10 @@ import Foundation
 /// 서버 주소·토큰과 마지막으로 받아온 요약을 보관하는 저장소.
 ///
 /// 앱과 위젯은 서로 다른 프로세스입니다. 둘이 저장소를 공유하려면 App Group이 필요한데,
-/// App Group은 유료 Apple 개발자 계정에서만 켤 수 있습니다.
-/// 그래서 이 구조체는 두 경우 모두 동작하도록 만들어져 있습니다.
+/// 아직 설정하지 않았습니다(Config.appGroupIdentifier가 예시값). 그래서 이 구조체는 두 경우 모두 동작합니다.
 ///
-///   · App Group 사용 가능(유료) → 앱에서 설정을 바꾸면 위젯에도 바로 반영됩니다.
-///   · 사용 불가(무료)          → 각자 저장하고, 기본값은 Config.swift 에서 읽습니다.
+///   · App Group 설정됨 → 앱에서 설정을 바꾸면 위젯에도 바로 반영됩니다.
+///   · 설정 전(지금)    → 각자 저장하고, 기본값은 Config.swift 에서 읽습니다.
 struct SharedStore {
     static let shared = SharedStore()
 

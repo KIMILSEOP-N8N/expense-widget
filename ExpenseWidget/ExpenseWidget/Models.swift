@@ -1,10 +1,14 @@
 import Foundation
 
-// 서버(/summary)가 내려주는 JSON과 1:1로 대응하는 모델.
-// 서버 쪽 worker/src/aggregate.js 의 buildSummary() 반환값과 필드 이름이 같아야 합니다.
+// 서버(n8n /webhook/expense-summary)가 내려주는 JSON과 1:1로 대응하는 모델.
+// 서버 쪽 worker/src/aggregate.js 의 buildSummary()·merge.js 의 summarizeLedger() 반환값과 필드 이름이 같아야 합니다.
+// 데이터가 뱅크샐러드 엑셀·결제 문자·AI 해석 여러 경로로 들어오므로, 새 필드는 전부 옵셔널로 두고
+// 거래 한 건이 이상해도 요약 전체가 안 읽히는 일이 없게 거래 단위로 느슨하게 읽는다.
 
 struct Summary: Codable, Equatable {
     var updatedAtKst: String
+    /// 요약을 계산한 시각(ISO8601, 소수점 초 포함). 정기 확인이 제때 돌았는지 보는 데 쓴다.
+    var updatedAt: String?
     var periodStart: String
     var periodEnd: String
     var daysElapsed: Int
@@ -34,10 +38,16 @@ struct Summary: Codable, Equatable {
     var byDay: [DayTotal]
     var bySource: [CategoryTotal]
     var recent: [Transaction]
+    /// 이번 달 전체 내역(최신순). 캘린더 날짜별 상세용 — recent(최근 20건)는 그 앞부분.
+    /// 옛 서버 응답엔 없어서 nil이면 recent로 대신한다.
+    var transactions: [Transaction]?
+    /// 마지막 뱅크샐러드 내보내기 시각(ISO8601, 예: "2026-09-24T19:29:24+09:00"). 없으면 내보낸 적 없음.
+    var exportedAt: String?
     var sourceStatus: [SourceStatus]?
+    /// 뱅크샐러드 내보내기가 7일 넘게 없음(merge.js). 문자로 못 잡는 결제(페이 머니·포인트 등)가
+    /// 빠져 있을 수 있어서 위젯에 ⚠를 띄운다.
     var stale: Bool?
-    /// 일부 카드사/은행 조회가 실패했다는 표시. 총액이 실제보다 낮다는 뜻이므로
-    /// 위젯에 경고 아이콘을 띄웁니다.
+    /// 일부 출처를 못 읽었다는 표시(합계가 실제보다 낮을 수 있음). CODEF 시절 필드로, 지금 서버는 항상 false.
     var hasSourceError: Bool?
     /// "고정비" 화면용. 서버가 이번 달 전체 내역(recent 20건 제한 없이) 기준으로
     /// 이미 확인해서 보내주므로 앱은 그대로 표시만 하면 됩니다.
@@ -50,6 +60,7 @@ struct Summary: Codable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         updatedAtKst = try c.decodeIfPresent(String.self, forKey: .updatedAtKst) ?? "-"
+        updatedAt = try? c.decodeIfPresent(String.self, forKey: .updatedAt)
         periodStart = try c.decodeIfPresent(String.self, forKey: .periodStart) ?? ""
         periodEnd = try c.decodeIfPresent(String.self, forKey: .periodEnd) ?? ""
         daysElapsed = try c.decodeIfPresent(Int.self, forKey: .daysElapsed) ?? 0
@@ -68,7 +79,9 @@ struct Summary: Codable, Equatable {
         byCategory = try c.decodeIfPresent([CategoryTotal].self, forKey: .byCategory) ?? []
         byDay = try c.decodeIfPresent([DayTotal].self, forKey: .byDay) ?? []
         bySource = try c.decodeIfPresent([CategoryTotal].self, forKey: .bySource) ?? []
-        recent = try c.decodeIfPresent([Transaction].self, forKey: .recent) ?? []
+        recent = Transaction.numbered(try c.decodeIfPresent([Lossy<Transaction>].self, forKey: .recent) ?? [])
+        transactions = (try c.decodeIfPresent([Lossy<Transaction>].self, forKey: .transactions)).map(Transaction.numbered)
+        exportedAt = try c.decodeIfPresent(String.self, forKey: .exportedAt)
         sourceStatus = try c.decodeIfPresent([SourceStatus].self, forKey: .sourceStatus)
         stale = try c.decodeIfPresent(Bool.self, forKey: .stale)
         hasSourceError = try c.decodeIfPresent(Bool.self, forKey: .hasSourceError)
@@ -76,14 +89,22 @@ struct Summary: Codable, Equatable {
         fixedExpensesTotal = try c.decodeIfPresent(Int.self, forKey: .fixedExpensesTotal)
     }
 
-    /// 위젯에 경고 아이콘을 띄워야 하는 상태.
-    /// 값이 오래됐거나(stale), 일부 기관 조회가 실패해 총액이 실제보다 낮은 경우.
+    /// 위젯에 ⚠를 띄워야 하는 데이터 상태 — 뱅크샐러드 내보내기가 오래됐거나(stale) 일부 출처를 못 읽음.
+    /// (위젯이 서버를 못 불러온 경우는 데이터 문제가 아니라서 위젯이 따로 다른 표시를 한다.)
     var needsAttention: Bool {
         stale == true || hasSourceError == true
     }
 
+    /// 예산 대비 지금 속도. 예산이 없으면 nil.
+    var paceLevel: PaceLevel? {
+        guard budget > 0 else { return nil }
+        if budgetUsedRatio >= 1 { return .critical }
+        return isOverPace ? .warning : .good
+    }
+
     init(total: Int, byCategory: [CategoryTotal] = [], byDay: [DayTotal] = [], recent: [Transaction] = []) {
         updatedAtKst = "-"
+        updatedAt = nil
         periodStart = ""
         periodEnd = ""
         daysElapsed = 1
@@ -102,7 +123,9 @@ struct Summary: Codable, Equatable {
         self.byCategory = byCategory
         self.byDay = byDay
         bySource = []
-        self.recent = recent
+        self.recent = Transaction.numbered(recent)
+        transactions = nil
+        exportedAt = nil
         sourceStatus = nil
         stale = nil
         hasSourceError = nil
@@ -120,6 +143,27 @@ struct Summary: Codable, Equatable {
     var isOverPace: Bool {
         guard budget > 0 else { return false }
         return budgetUsedRatio > monthProgress
+    }
+}
+
+/// 예산 페이스 — 여유 / 이 속도면 넘김 / 이미 넘김
+enum PaceLevel {
+    case good, warning, critical
+
+    var word: String {
+        switch self {
+        case .good: "여유"
+        case .warning: "초과 페이스"
+        case .critical: "예산 초과"
+        }
+    }
+}
+
+/// 배열 안 원소 하나가 깨져도 나머지는 읽는다(깨진 원소만 버림).
+struct Lossy<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws {
+        value = try? T(from: decoder)
     }
 }
 
@@ -144,14 +188,87 @@ struct DayTotal: Codable, Equatable, Identifiable {
 struct Transaction: Codable, Equatable, Identifiable {
     var date: String
     var time: String
+    /// 원. 취소·환불은 음수로 온다(뱅크샐러드 취소 행·카드 취소 문자).
     var amount: Int
     var merchant: String
     var source: String
     var kind: String
     var category: String?
     var installment: Int?
+    /// "sms"면 뱅크샐러드 내보내기로 아직 확인되지 않아 결제 문자로만 잡힌 건
+    var origin: String? = nil
+    /// true면 해외결제를 당일 환율로 환산한 추정액(카드사가 원화를 확정하면 바뀜)
+    var estimated: Bool? = nil
+    /// true면 날짜 없는 문자라 시각을 문자 받은 시각으로 대신한 것
+    var timeEstimated: Bool? = nil
+    /// 해외결제 원래 통화·금액·적용 환율(추정액일 때만)
+    var foreignCurrency: String? = nil
+    var foreignAmount: Double? = nil
+    var fxRate: Double? = nil
+    /// 목록 안 순번 — 같은 날짜·시각·금액·가맹점 건이 두 번 와도(날짜 없는 문자 중복 등) 목록이 안 꼬이게.
+    /// JSON에는 없고 읽을 때 붙인다.
+    var seq: Int = 0
 
-    var id: String { "\(date)\(time)\(amount)\(merchant)" }
+    private enum CodingKeys: String, CodingKey {
+        case date, time, amount, merchant, source, kind, category, installment, origin, estimated, timeEstimated
+        case foreignCurrency, foreignAmount, fxRate
+    }
+
+    init(date: String, time: String, amount: Int, merchant: String, source: String, kind: String,
+         category: String? = nil, installment: Int? = nil) {
+        self.date = date; self.time = time; self.amount = amount; self.merchant = merchant
+        self.source = source; self.kind = kind; self.category = category; self.installment = installment
+    }
+
+    /// 필드가 빠지거나 타입이 조금 달라도(금액이 소수로 오는 등) 한 건 때문에 요약 전체가 안 읽히지 않게.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        date = (try? c.decodeIfPresent(String.self, forKey: .date)) ?? ""
+        time = (try? c.decodeIfPresent(String.self, forKey: .time)) ?? ""
+        if let whole = try? c.decodeIfPresent(Int.self, forKey: .amount) {
+            amount = whole
+        } else {
+            amount = Int(((try? c.decodeIfPresent(Double.self, forKey: .amount)) ?? 0).rounded())
+        }
+        merchant = (try? c.decodeIfPresent(String.self, forKey: .merchant)) ?? "가맹점 미상"
+        source = (try? c.decodeIfPresent(String.self, forKey: .source)) ?? ""
+        kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? ""
+        category = try? c.decodeIfPresent(String.self, forKey: .category)
+        installment = try? c.decodeIfPresent(Int.self, forKey: .installment)
+        origin = try? c.decodeIfPresent(String.self, forKey: .origin)
+        estimated = try? c.decodeIfPresent(Bool.self, forKey: .estimated)
+        timeEstimated = try? c.decodeIfPresent(Bool.self, forKey: .timeEstimated)
+        foreignCurrency = try? c.decodeIfPresent(String.self, forKey: .foreignCurrency)
+        foreignAmount = try? c.decodeIfPresent(Double.self, forKey: .foreignAmount)
+        fxRate = try? c.decodeIfPresent(Double.self, forKey: .fxRate)
+    }
+
+    /// 읽은 순서대로 순번을 붙인다(깨진 건은 빼고)
+    static func numbered(_ items: [Lossy<Transaction>]) -> [Transaction] {
+        numbered(items.compactMap(\.value))
+    }
+
+    static func numbered(_ items: [Transaction]) -> [Transaction] {
+        items.enumerated().map { index, tx in
+            var copy = tx
+            copy.seq = index
+            return copy
+        }
+    }
+
+    var id: String { "\(seq)|\(date)\(time)\(amount)\(merchant)" }
+    var isFromSms: Bool { origin == "sms" }
+    var isEstimated: Bool { estimated == true }
+    /// 취소·환불
+    var isRefund: Bool { amount < 0 }
+
+    /// 해외결제 추정액의 원래 금액: "USD 22.12 · 환율 1,365원"
+    var foreignLine: String? {
+        guard isEstimated, let foreignCurrency, let foreignAmount else { return nil }
+        let amountText = String(format: foreignAmount == foreignAmount.rounded() ? "%.0f" : "%.2f", foreignAmount)
+        guard let fxRate, fxRate > 0 else { return "\(foreignCurrency) \(amountText)" }
+        return "\(foreignCurrency) \(amountText) · 환율 \(Won.plain(Int(fxRate.rounded())))원"
+    }
 
     /// "2026-08-26" → "8/26"
     var shortDate: String {
@@ -161,14 +278,27 @@ struct Transaction: Codable, Equatable, Identifiable {
     }
 }
 
+/// 데이터 출처 하나("뱅크샐러드" 또는 "문자"). 서버 merge.js summarizeLedger가 만든다.
 struct SourceStatus: Codable, Equatable, Identifiable {
     var name: String
+    /// "ok" / "missing"(뱅크샐러드를 아직 내보낸 적 없음)
     var status: String
+    /// 뱅크샐러드: 원장 건수 · 문자: 합계에 반영된 건수
     var rows: Int?
     var error: String?
+    /// 뱅크샐러드: 마지막 내보내기 파일의 기간
+    var range: DateRange?
+    var exportedAt: String?
+    /// 문자: 받은 결제 문자 건수(뱅크샐러드와 겹쳐 빠진 것 포함)
+    var received: Int?
     var id: String { name }
 
     var isOK: Bool { status == "ok" }
+}
+
+struct DateRange: Codable, Equatable {
+    var start: String
+    var end: String
 }
 
 /// "고정비" 화면의 항목 하나. 서버(aggregate.js)가 FIXED_EXPENSES 목록을 이번 달
@@ -179,10 +309,12 @@ struct FixedExpenseStatus: Codable, Equatable, Identifiable {
     var status: String
     var amount: Int?
     var date: String?
-    /// true면 amount 가 실제 결제 금액이 아니라 지난달 등 과거 실측 기준 예상치.
+    /// true면 amount 가 실제 결제 금액이 아니라 예상치.
     /// 옛 응답(필드 없음)이면 false 로 취급 — 그런 응답은 애초에 pending 이어도
     /// amount 가 nil 이라 구분할 필요가 없었다.
     var isEstimated: Bool?
+    /// 예상치의 출처: "lastMonth"(지난달 같은 항목의 실제 결제액) / "preset"(미리 정해 둔 값)
+    var expectedFrom: String?
     var id: String { name }
 
     var isPaid: Bool { status == "paid" }

@@ -44,7 +44,7 @@ struct ExpenseProvider: TimelineProvider {
                 entry = ExpenseEntry(date: Date(), summary: store.cachedSummary, errorText: message)
             }
 
-            // 서버가 매시간 갱신하므로 위젯도 30분 간격이면 충분합니다.
+            // 서버 요약은 하루 여섯 번(스케줄)과 결제 문자가 올 때 바뀌므로 30분 간격이면 충분합니다.
             let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
             completion(Timeline(entries: [entry], policy: .after(next)))
         }
@@ -67,7 +67,7 @@ struct ExpenseWidget: Widget {
                 .containerBackground(Color.black.opacity(0.001), for: .widget)
         }
         .configurationDisplayName("이번 달 지출")
-        .description("매월 1일부터 지금까지 카드·계좌에서 나간 금액을 보여줍니다.")
+        .description("매월 1일부터 지금까지 쓴 금액(카드·계좌·간편결제)을 보여줍니다.")
         .supportedFamilies([
             .systemSmall, .systemMedium, .systemLarge,
             .accessoryCircular, .accessoryRectangular, .accessoryInline,   // 잠금화면
@@ -91,12 +91,12 @@ struct ExpenseWidgetView: View {
     var body: some View {
         if let summary = entry.summary {
             switch family {
-            case .systemSmall:  SmallView(summary: summary, isStale: entry.errorText != nil)
-            case .systemMedium: MediumView(summary: summary, isStale: entry.errorText != nil)
+            case .systemSmall:  SmallView(summary: summary, fetchFailed: entry.errorText != nil)
+            case .systemMedium: MediumView(summary: summary, fetchFailed: entry.errorText != nil)
             case .accessoryCircular:    AccessoryCircularView(summary: summary)
             case .accessoryRectangular: AccessoryRectangularView(summary: summary)
             case .accessoryInline:      AccessoryInlineView(summary: summary)
-            default:             LargeView(summary: summary, isStale: entry.errorText != nil)
+            default:             LargeView(summary: summary, fetchFailed: entry.errorText != nil)
             }
         } else {
             EmptyStateView(message: entry.errorText ?? "앱을 열어 서버 주소와 토큰을 입력하세요.")
@@ -154,10 +154,12 @@ struct AccessoryInlineView: View {
 
 struct SmallView: View {
     let summary: Summary
-    let isStale: Bool
+    /// 위젯이 서버를 못 불러와 마지막 값을 보여주는 중
+    let fetchFailed: Bool
 
     // 숫자만. 라벨·단위·예산바를 모두 뺀 형태 (사용자 요청).
-    // 조회 실패 시에만 ⚠ 를 붙인다 — 총액이 조용히 낮아지는 것을 모르면 안 되기 때문.
+    // ⚠ = 뱅크샐러드 내보내기가 7일 넘음(문자로 못 잡는 결제가 빠져 합계가 낮을 수 있음).
+    // 구름 표시 = 위젯이 서버를 못 불러와 예전 숫자를 보여주는 중 — 두 뜻을 섞지 않는다.
     //
     // ── 글꼴을 바꾸려면 아래 3개만 고치면 됩니다 ──
     //   design: .rounded(둥근) / .default(기본) / .monospaced(고정폭) / .serif(명조)
@@ -181,11 +183,19 @@ struct SmallView: View {
                 .foregroundStyle(.white)     // 사용자 요청: 흰색. 투명 배경이라 밝은 벽지에선 묻힐 수 있음
                 .shadow(color: .black.opacity(0.45), radius: 3, x: 0, y: 1)
 
-            if isStale || summary.needsAttention {
-                Text("⚠")
-                    .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .padding(.top, 4)
+            if summary.needsAttention || fetchFailed {
+                HStack(spacing: 4) {
+                    if summary.needsAttention {
+                        Text("⚠")
+                            .font(.system(size: 12))
+                    }
+                    if fetchFailed {
+                        Image(systemName: "icloud.slash")
+                            .font(.system(size: 10, weight: .semibold))
+                    }
+                }
+                .foregroundStyle(.white.opacity(0.85))
+                .padding(.top, 4)
             }
 
             Spacer(minLength: 0)
@@ -198,12 +208,12 @@ struct SmallView: View {
 
 struct MediumView: View {
     let summary: Summary
-    let isStale: Bool
+    let fetchFailed: Bool
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             VStack(alignment: .leading, spacing: 0) {
-                HeaderLabel(summary: summary, isStale: isStale)
+                HeaderLabel(summary: summary, fetchFailed: fetchFailed)
 
                 Spacer(minLength: 6)
 
@@ -215,6 +225,9 @@ struct MediumView: View {
                 Text("\(summary.transactionCount)건 · 하루 평균 \(Won.compact(summary.dailyAverage))원")
                     .font(.system(size: 10))
                     .foregroundStyle(.secondary)
+                    .padding(.top, 2)
+
+                StaleLine(summary: summary)
                     .padding(.top, 2)
 
                 Spacer(minLength: 6)
@@ -254,12 +267,12 @@ struct MediumView: View {
 
 struct LargeView: View {
     let summary: Summary
-    let isStale: Bool
+    let fetchFailed: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                HeaderLabel(summary: summary, isStale: isStale)
+                HeaderLabel(summary: summary, fetchFailed: fetchFailed)
                 Spacer()
                 if summary.todayTotal > 0 {
                     Text("오늘 \(Won.compact(summary.todayTotal))원")
@@ -277,6 +290,8 @@ struct LargeView: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(.secondary)
             }
+
+            StaleLine(summary: summary)
 
             if summary.budget > 0 {
                 BudgetBar(summary: summary)
@@ -300,6 +315,7 @@ struct LargeView: View {
                         Text(Won.plain(tx.amount))
                             .font(.system(size: 12, weight: .semibold, design: .rounded))
                             .monospacedDigit()
+                            .foregroundStyle(tx.isRefund ? Color.green : Color.primary)   // 취소·환불
                         Text(tx.shortDate)
                             .font(.system(size: 10))
                             .foregroundStyle(.tertiary)
@@ -322,7 +338,7 @@ struct LargeView: View {
 
 struct HeaderLabel: View {
     let summary: Summary
-    let isStale: Bool
+    let fetchFailed: Bool
 
     private var monthText: String {
         let month = Int(summary.periodStart.split(separator: "-").dropFirst().first ?? "") ?? 0
@@ -334,11 +350,37 @@ struct HeaderLabel: View {
             Text(monthText)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.secondary)
-            if isStale || summary.needsAttention {
+            if summary.needsAttention {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 9))
                     .foregroundStyle(.orange)
             }
+            if fetchFailed {
+                // 서버를 못 불러와 마지막 값을 보여주는 중(데이터 자체의 ⚠와 구분)
+                Image(systemName: "icloud.slash")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// 뱅크샐러드 내보내기가 7일 넘었을 때 한 줄 — ⚠가 무슨 뜻인지 위젯에서도 바로 알게
+struct StaleLine: View {
+    let summary: Summary
+
+    var body: some View {
+        if summary.stale == true {
+            Group {
+                if let exported = KST.parse(summary.exportedAt) {
+                    Text("⚠ 뱅크샐러드 내보내기 \(KST.daysAgo(exported))일 전")
+                } else {
+                    Text("⚠ 뱅크샐러드 내보내기 기록 없음")
+                }
+            }
+            .font(.system(size: 9, weight: .medium))
+            .foregroundStyle(.orange)
+            .lineLimit(1)
         }
     }
 }

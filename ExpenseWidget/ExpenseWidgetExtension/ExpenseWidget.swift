@@ -44,8 +44,12 @@ struct ExpenseProvider: TimelineProvider {
                 entry = ExpenseEntry(date: Date(), summary: store.cachedSummary, errorText: message)
             }
 
-            // 서버 요약은 하루 여섯 번(스케줄)과 결제 문자가 올 때 바뀌므로 30분 간격이면 충분합니다.
-            let next = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
+            // 서버 요약은 정기 확인(하루 여섯 번) 직후와 결제 문자가 올 때 바뀐다. 정기 확인 3분 뒤에 맞춰 다시 부르고
+            // 그 사이엔 1시간 간격 — iOS 위젯 새로고침 예산(하루 40~70회 안팎)을 아껴서, 결제 문자 단축어의
+            // 「지출 위젯 새로고침」(RefreshWidgetsIntent)이 예산 부족으로 밀리지 않게 한다.
+            let now = Date()
+            let afterCheck = KST.nextServerCheck(after: now).addingTimeInterval(3 * 60)
+            let next = min(afterCheck, now.addingTimeInterval(60 * 60))
             completion(Timeline(entries: [entry], policy: .after(next)))
         }
     }

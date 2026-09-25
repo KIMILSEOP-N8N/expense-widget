@@ -5,8 +5,8 @@ import SwiftUI
 // preflight.html의 freshnessHtml()과 같은 규칙. 목업을 고치면 여기도 같이 고친다.
 
 enum Freshness {
-    /// n8n 「스케줄」 노드가 뱅크샐러드 메일을 확인하는 시각(KST). 스케줄을 바꾸면 같이 바꾼다.
-    static let checkHoursKST = [9, 12, 15, 18, 21, 23]
+    /// n8n 「스케줄」 노드가 뱅크샐러드 메일을 확인하는 시각(KST) — 위젯과 같이 쓰려고 공용 KST.serverCheckHours에 둔다
+    static var checkHoursKST: [Int] { KST.serverCheckHours }
 
     static func nextCheckLabel(now: Date = Date()) -> String {
         let c = KST.calendar.dateComponents([.hour, .minute], from: now)
@@ -81,6 +81,12 @@ struct FreshnessFooter: View {
         if let missedCheck {
             let hour = KST.calendar.component(.hour, from: missedCheck)
             list.append("예정된 \(hour)시 확인이 아직 반영되지 않았어요(마지막 갱신 \(updated)). 잠시 뒤에도 그대로면 n8n 서버를 확인해야 해요.")
+        }
+        // 매달 1일 0시~첫 계산 전: 서버는 정기 확인(9시)이나 결제 문자 때만 요약을 새로 만들어서, 그 전엔 지난달 요약이 보인다
+        let shownMonth = String(summary.periodStart.prefix(7))
+        let nowMonth = KST.monthKey()
+        if shownMonth.count == 7, shownMonth < nowMonth, let month = Int(shownMonth.suffix(2)), let current = Int(nowMonth.suffix(2)) {
+            list.append("지금 보이는 건 \(month)월 요약이에요. \(current)월 요약은 첫 결제 문자가 오거나 오늘 9시 정기 확인 때 새로 만들어져요.")
         }
         return list
     }

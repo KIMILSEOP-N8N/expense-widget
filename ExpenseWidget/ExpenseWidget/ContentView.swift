@@ -36,10 +36,22 @@ final class ExpenseViewModel: ObservableObject {
             loadedAt = Date()
             // 위젯도 새 값으로 다시 그리게 합니다
             WidgetCenter.shared.reloadAllTimelines()
-            await ExportReminder.reschedule(exportedAt: KST.parse(fresh.exportedAt))
+            // 알림 허용 창에 답할 때까지 '불러오는 중'이 안 풀리지 않게 따로 돌린다
+            Task { await ExportReminder.reschedule(exportedAt: KST.parse(fresh.exportedAt)) }
         } catch {
             errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
         }
+    }
+
+    /// 이번 달 예산 저장(0 = 없음). 서버가 새 예산으로 다시 계산한 요약을 돌려주므로 화면·위젯을 바로 바꾼다.
+    /// 실패하면 이유를 담은 에러를 던진다 — 설정 화면이 그 자리에 보여 준다.
+    func saveBudget(_ amount: Int) async throws {
+        saveSettings()
+        let fresh = try await APIClient.shared.setBudget(amount)
+        withAnimation(.snappy) { summary = fresh }
+        loadedAt = Date()
+        errorText = nil
+        WidgetCenter.shared.reloadAllTimelines()
     }
 }
 
@@ -48,9 +60,11 @@ struct ContentView: View {
     @State private var sheet: Sheet?
     /// 아이콘을 누를 때마다 늘려서 아이콘 움직임(톱니 회전·튕김)을 한 번씩 재생
     @State private var taps: [Sheet: Int] = [:]
+    @Environment(\.scenePhase) private var scenePhase
 
     enum Sheet: String, Identifiable {
-        case categories, fixed, settings
+        /// budget = 설정 화면을 예산 칸에 커서를 둔 채로 연다(요약 카드의 「이번 달 예산 설정」)
+        case categories, fixed, settings, budget
         var id: String { rawValue }
     }
 
@@ -94,6 +108,8 @@ struct ContentView: View {
                         }
                     case .settings:
                         SettingsScreen(model: model)
+                    case .budget:
+                        SettingsScreen(model: model, focusBudget: true)
                     }
                 }
                 .task {
@@ -106,13 +122,21 @@ struct ContentView: View {
                     #endif
                 }
                 .refreshable { await model.load() }
+                // 뒤에 있던 앱을 다시 열면(위젯을 눌러 들어올 때 포함) 새로 불러온다 — .task는 처음 한 번만 돈다
+                .onChange(of: scenePhase) { _, phase in
+                    guard phase == .active, !model.isLoading else { return }
+                    // 마지막으로 받은 지 1분 넘었거나, 아직 한 번도 못 받았는데 실패해 있던 경우
+                    let due = model.loadedAt.map { Date().timeIntervalSince($0) > 60 } ?? (model.errorText != nil)
+                    guard due else { return }
+                    Task { await model.load() }
+                }
         }
     }
 
     @ViewBuilder
     private var content: some View {
         if let summary = model.summary {
-            SummaryScreen(summary: summary, model: model)
+            SummaryScreen(summary: summary, model: model, onSetBudget: { open(.budget) })
         } else if !SharedStore.shared.isConfigured {
             LoadFailedScreen(message: APIError.notConfigured.errorDescription ?? "",
                              retry: { Task { await model.load() } },

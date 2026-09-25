@@ -37,21 +37,41 @@ struct APIClient {
         return URLSession(configuration: config)
     }()
 
-    /// 서버(n8n)에 캐시된 요약을 가져옵니다. 데이터 갱신은 서버 스케줄(뱅크샐러드)과 결제 문자가 하고,
-    /// 앱에서 서버 재계산을 시킬 방법은 없습니다.
+    /// 서버(n8n)에 캐시된 요약을 가져옵니다. 데이터 갱신은 서버 스케줄(뱅크샐러드)과 결제 문자가 합니다.
     func fetchSummary() async throws -> Summary {
+        var req = URLRequest(url: try summaryURL())
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        return try await send(req)
+    }
+
+    /// 이번 달 예산을 서버에 저장하고, 새 예산으로 다시 계산한 요약을 받습니다(0 = 예산 없음).
+    /// 서버가 보낸 달(KST)에만 적용해서 다음 달 1일에 자동으로 초기화됩니다.
+    func setBudget(_ amount: Int) async throws -> Summary {
+        // 요약 주소(…/webhook/expense-summary)와 같은 자리의 …/webhook/expense-budget
+        let url = try summaryURL().deletingLastPathComponent().appendingPathComponent(Config.budgetWebhookPath)
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: ["budget": amount])
+        return try await send(req)
+    }
+
+    private func summaryURL() throws -> URL {
         let store = SharedStore.shared
         guard store.isConfigured else { throw APIError.notConfigured }
-
         var base = store.baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         while base.hasSuffix("/") { base.removeLast() }
         guard let url = URL(string: base), url.scheme?.hasPrefix("http") == true else {
             throw APIError.badURL
         }
+        return url
+    }
 
-        var req = URLRequest(url: url)
+    /// 토큰을 붙여 보내고, 응답을 요약으로 읽어 캐시에 넣는다(위젯도 이 캐시를 본다).
+    private func send(_ request: URLRequest) async throws -> Summary {
+        let store = SharedStore.shared
+        var req = request
         req.setValue("Bearer \(store.apiToken)", forHTTPHeaderField: "Authorization")
-        req.cachePolicy = .reloadIgnoringLocalCacheData
 
         let data: Data
         let response: URLResponse
@@ -64,8 +84,10 @@ struct APIClient {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 401 { throw APIError.unauthorized }
         guard (200..<300).contains(status) else {
-            let body = String(data: data, encoding: .utf8) ?? ""
-            throw APIError.server(status, String(body.prefix(200)))
+            // 서버가 {"error": "…"}로 이유를 주면 그 문장을 그대로 보여 준다(예: 예산 형식 오류)
+            let message = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["error"] as? String
+                ?? String((String(data: data, encoding: .utf8) ?? "").prefix(200))
+            throw APIError.server(status, message)
         }
 
         do {

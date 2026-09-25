@@ -17,6 +17,11 @@ enum ExportReminder {
         set { UserDefaults.standard.set(newValue, forKey: enabledKey) }
     }
 
+    /// 아이폰 설정에서 이 앱의 알림을 꺼 둔 상태인지(설정 화면 안내용)
+    static func isBlocked() async -> Bool {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
+    }
+
     static func reschedule(exportedAt: Date?, now: Date = Date()) async {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [requestID])

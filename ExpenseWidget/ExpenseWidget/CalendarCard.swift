@@ -18,7 +18,8 @@ struct CalendarCard: View {
     private var month: Int { Int(summary.periodStart.dropFirst(5).prefix(2)) ?? 0 }
     private var todayAmount: Int { byDayMap[summary.periodEnd] ?? 0 }
     private var topDay: DayTotal? { summary.byDay.filter { $0.amount > 0 }.max { $0.amount < $1.amount } }
-    private var noSpendDays: Int { summary.byDay.filter { $0.amount == 0 }.count }
+    /// 지나간 날 중 지출이 0원인 날(오늘은 아직 안 끝났으니 빼고 센다)
+    private var noSpendDays: Int { summary.byDay.filter { $0.amount == 0 && $0.date != summary.periodEnd }.count }
 
     /// 그 달 1일의 요일. 0=일요일 … 6=토요일 (JS의 Date.getDay()와 동일한 기준)
     private var firstWeekday: Int {

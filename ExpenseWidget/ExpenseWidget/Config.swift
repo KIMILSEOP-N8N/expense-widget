@@ -15,6 +15,9 @@ enum Config {
     /// n8n 요약 웹훅의 전체 주소(경로까지, 끝에 / 없이). 웹훅 경로를 바꾸면 여기만 고치면 됩니다.
     static let defaultBaseURL = "https://n8n-production-66d8.up.railway.app/webhook/expense-summary"
 
+    /// 이번 달 예산을 저장하는 n8n 웹훅 — 요약 주소와 같은 자리의 마지막 경로만 다르다(…/webhook/expense-budget)
+    static let budgetWebhookPath = "expense-budget"
+
     /// n8n 「설정값 (웹훅)」 노드의 apiToken 값과 동일해야 합니다.
     /// 값 자체는 git에 안 올라가는 Secrets.swift에 있다.
     static let defaultAPIToken = Secrets.apiToken

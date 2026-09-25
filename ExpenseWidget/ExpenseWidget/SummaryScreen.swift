@@ -10,6 +10,8 @@ struct SummaryScreen: View {
     @ObservedObject var model: ExpenseViewModel
     /// 처음 불러오는 동안 같은 틀에 회색 자리표시를 보여줄 때
     var isPlaceholder = false
+    /// 이번 달 예산이 없을 때 요약 카드의 「이번 달 예산 설정」 → 설정 화면
+    var onSetBudget: (() -> Void)? = nil
 
     /// 이번 실행에서 서버를 제대로 불러왔을 때만 "정기 확인 지연"을 따진다(캐시만 보고 오해하지 않게)
     private var missedCheck: Date? {
@@ -20,7 +22,7 @@ struct SummaryScreen: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                HeroCard(summary: summary, missedCheck: missedCheck)
+                HeroCard(summary: summary, missedCheck: missedCheck, onSetBudget: isPlaceholder ? nil : onSetBudget)
                 if let errorText = model.errorText, !isPlaceholder {
                     WarningBox(text: "새로 불러오지 못해 마지막으로 받은 내용을 보여주고 있어요. \(errorText)",
                                systemImage: "exclamationmark.icloud")
@@ -44,6 +46,7 @@ struct SummaryScreen: View {
 struct HeroCard: View {
     let summary: Summary
     var missedCheck: Date?
+    var onSetBudget: (() -> Void)? = nil
 
     /// "9월 1–25일"
     private var periodTag: String {
@@ -81,6 +84,17 @@ struct HeroCard: View {
 
             if summary.budget > 0 {
                 BudgetBullet(summary: summary)
+            } else if let onSetBudget {
+                // 예산은 매달 1일에 초기화된다 — 새 달이면 여기서 바로 다시 정한다
+                Button(action: onSetBudget) {
+                    Label("이번 달 예산 설정", systemImage: "plus")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .overlay(Capsule().strokeBorder(Color.primary.opacity(0.18)))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
             }
 
             FreshnessFooter(summary: summary, missedCheck: missedCheck)
@@ -88,7 +102,7 @@ struct HeroCard: View {
     }
 }
 
-/// 이번 달 누적 지출 곡선(단조 스플라인 — 누적값이라 되돌아 내려가지 않게) + 예산 목표선(1일 0원 → 말일 예산).
+/// 이번 달 누적 지출 곡선(단조 스플라인 — 점 사이에서 곡선이 부풀거나 꺼지지 않게) + 예산 목표선(1일 0원 → 말일 예산).
 /// 곡선이 점선 아래면 예산 안에서 쓰는 중. amicro Mono Charts의 KPI 카드·Spline 참고.
 struct CumulativeChart: View {
     let summary: Summary
@@ -99,16 +113,19 @@ struct CumulativeChart: View {
         var id: Int { day }
     }
 
+    /// 날짜별 합(취소가 더 많은 날은 음수)을 그대로 누적 — 끝점이 합계와 같게
     private var points: [Point] {
         var total = 0
         return summary.byDay.map { day in
-            total += max(0, day.amount)
+            total += day.amount
             return Point(day: day.dayOfMonth, value: total)
         }
     }
 
     private var lastDay: Int { max(2, summary.daysInMonth) }
-    private var top: Int { Int(Double(max(1, points.last?.value ?? 0, summary.budget)) * 1.05) }
+    private var top: Int { Int(Double(max(1, points.map(\.value).max() ?? 0, summary.budget)) * 1.05) }
+    /// 달 초에 취소만 있으면 누적이 음수일 수 있다
+    private var bottom: Int { min(0, points.map(\.value).min() ?? 0) }
 
     var body: some View {
         VStack(spacing: 2) {
@@ -143,7 +160,7 @@ struct CumulativeChart: View {
                 }
             }
             .chartXScale(domain: 1...lastDay)
-            .chartYScale(domain: 0...top)
+            .chartYScale(domain: bottom...top)
             .chartXAxis(.hidden)
             .chartYAxis(.hidden)
             .frame(height: 88)

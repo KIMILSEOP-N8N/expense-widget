@@ -125,8 +125,9 @@ struct CategoryScreen: View {
             }
         }
         .frame(height: 190)
-        .onChange(of: angleSelection) { _, value in
-            guard let value, let hit = slice(at: value), !hit.isRest else { return }
+        .onChange(of: angleSelection) { old, value in
+            // 손가락을 댄 순간 한 번만(끌며 지나가는 조각마다 열렸다 닫히지 않게)
+            guard old == nil, let value, let hit = slice(at: value), !hit.isRest else { return }
             toggle(hit.name)
         }
         .accessibilityLabel("카테고리 비율 도넛")

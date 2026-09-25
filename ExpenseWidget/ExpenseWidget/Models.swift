@@ -5,7 +5,7 @@ import Foundation
 // 데이터가 뱅크샐러드 엑셀·결제 문자·AI 해석 여러 경로로 들어오므로, 새 필드는 전부 옵셔널로 두고
 // 거래 한 건이 이상해도 요약 전체가 안 읽히는 일이 없게 거래 단위로 느슨하게 읽는다.
 
-struct Summary: Codable, Equatable {
+nonisolated struct Summary: Codable, Equatable {
     var updatedAtKst: String
     /// 요약을 계산한 시각(ISO8601, 소수점 초 포함). 정기 확인이 제때 돌았는지 보는 데 쓴다.
     var updatedAt: String?
@@ -147,7 +147,7 @@ struct Summary: Codable, Equatable {
 }
 
 /// 예산 페이스 — 여유 / 이 속도면 넘김 / 이미 넘김
-enum PaceLevel {
+nonisolated enum PaceLevel {
     case good, warning, critical
 
     var word: String {
@@ -160,21 +160,21 @@ enum PaceLevel {
 }
 
 /// 배열 안 원소 하나가 깨져도 나머지는 읽는다(깨진 원소만 버림).
-struct Lossy<T: Decodable>: Decodable {
+nonisolated struct Lossy<T: Decodable>: Decodable {
     let value: T?
     init(from decoder: Decoder) throws {
         value = try? T(from: decoder)
     }
 }
 
-struct CategoryTotal: Codable, Equatable, Identifiable {
+nonisolated struct CategoryTotal: Codable, Equatable, Identifiable {
     var name: String
     var amount: Int
     var count: Int
     var id: String { name }
 }
 
-struct DayTotal: Codable, Equatable, Identifiable {
+nonisolated struct DayTotal: Codable, Equatable, Identifiable {
     var date: String
     var amount: Int
     var id: String { date }
@@ -185,7 +185,7 @@ struct DayTotal: Codable, Equatable, Identifiable {
     }
 }
 
-struct Transaction: Codable, Equatable, Identifiable {
+nonisolated struct Transaction: Codable, Equatable, Identifiable {
     var date: String
     var time: String
     /// 원. 취소·환불은 음수로 온다(뱅크샐러드 취소 행·카드 취소 문자).
@@ -279,7 +279,7 @@ struct Transaction: Codable, Equatable, Identifiable {
 }
 
 /// 데이터 출처 하나("뱅크샐러드" 또는 "문자"). 서버 merge.js summarizeLedger가 만든다.
-struct SourceStatus: Codable, Equatable, Identifiable {
+nonisolated struct SourceStatus: Codable, Equatable, Identifiable {
     var name: String
     /// "ok" / "missing"(뱅크샐러드를 아직 내보낸 적 없음)
     var status: String
@@ -296,7 +296,7 @@ struct SourceStatus: Codable, Equatable, Identifiable {
     var isOK: Bool { status == "ok" }
 }
 
-struct DateRange: Codable, Equatable {
+nonisolated struct DateRange: Codable, Equatable {
     var start: String
     var end: String
 }
@@ -304,7 +304,7 @@ struct DateRange: Codable, Equatable {
 /// "고정비" 화면의 항목 하나. 서버(aggregate.js)가 FIXED_EXPENSES 목록을 이번 달
 /// 전체 내역과 대조해서 계산해준다 — status가 "paid"면 이미 나갔다는 뜻, "pending"이면
 /// 아직 날짜가 안 돼서 그렇다는 뜻(문제가 아님).
-struct FixedExpenseStatus: Codable, Equatable, Identifiable {
+nonisolated struct FixedExpenseStatus: Codable, Equatable, Identifiable {
     var name: String
     var status: String
     var amount: Int?

@@ -16,7 +16,6 @@ struct CategoryScreen: View {
     private var categories: [CategoryTotal] { summary.byCategory }
     private var positiveSum: Int { max(1, categories.reduce(0) { $0 + max(0, $1.amount) }) }
     private var allTransactions: [Transaction] { summary.transactions ?? summary.recent }
-    private var isComplete: Bool { summary.transactions != nil }
 
     /// 도넛 조각 — 큰 것 7개 + 나머지는 "그 외" 하나로(조각이 너무 잘아지지 않게). 목록은 전부 보여준다.
     private struct Slice: Identifiable {
@@ -166,22 +165,25 @@ struct CategoryScreen: View {
                         .foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(isOpen ? 90 : 0))
                 }
-                HStack(spacing: 8) {
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.primary.opacity(0.07))
-                            Capsule()
-                                .fill(color(for: category.name))
-                                .frame(width: max(3, geo.size.width * share(category.amount)))
+                // '돌려받은 돈'(음수)은 비율 막대 없이 금액만
+                if category.amount > 0 {
+                    HStack(spacing: 8) {
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.primary.opacity(0.07))
+                                Capsule()
+                                    .fill(color(for: category.name))
+                                    .frame(width: max(3, geo.size.width * share(category.amount)))
+                            }
                         }
+                        .frame(height: 4)
+                        Text("\(percent(category.amount))%")
+                            .font(.system(size: 10.5, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 34, alignment: .trailing)
                     }
-                    .frame(height: 4)
-                    Text("\(percent(category.amount))%")
-                        .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .frame(width: 34, alignment: .trailing)
+                    .padding(.leading, 16)
                 }
-                .padding(.leading, 16)
             }
             .padding(.vertical, 9)
             .contentShape(Rectangle())
@@ -198,12 +200,6 @@ struct CategoryScreen: View {
             }
             if list.isEmpty {
                 Text("이 카테고리 내역을 찾지 못했습니다.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .padding(.vertical, 6)
-            }
-            if !isComplete {
-                Text("지금 서버는 최근 20건만 보내줘서 일부만 보일 수 있어요.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 6)

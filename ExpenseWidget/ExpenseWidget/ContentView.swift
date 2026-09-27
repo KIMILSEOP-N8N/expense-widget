@@ -1,8 +1,9 @@
 import SwiftUI
 import WidgetKit
 import Combine
+import UserNotifications
 
-// 화면별 파일: SummaryScreen(메인) · CalendarCard · CategoryScreen · FixedExpensesScreen · SettingsScreen,
+// 화면별 파일: SummaryScreen(메인) · CalendarCard · CategoryScreen · DepositsScreen · FixedExpensesScreen · SettingsScreen,
 // 공통 부품은 Components, 데이터 신선도는 Freshness. 목업(preflight.html 3번 섹션)과 같은 구성이다.
 
 @MainActor
@@ -10,23 +11,35 @@ final class ExpenseViewModel: ObservableObject {
     @Published var summary: Summary?
     @Published var isLoading = false
     @Published var errorText: String?
-    /// 이번 실행에서 서버 요약을 마지막으로 제대로 받은 시각 — 캐시만 보고 "정기 확인 지연"을 판단하지 않으려고
+    /// 이번 실행에서 서버 요약을 마지막으로 제대로 받은 시각 — 앱을 다시 열 때 새로 부를지 정하는 데 쓴다
     @Published var loadedAt: Date?
-    @Published var baseURL: String = SharedStore.shared.baseURL
-    @Published var apiToken: String = SharedStore.shared.apiToken
+    /// 「뱅크샐러드 불러오기」 진행 중·결과 한 줄(몇 초 뒤 사라짐)
+    @Published var importing = false
+    @Published var importNotice: ImportNotice?
+    /// 월별 지출에서 고른 지난 달("2026-07") — nil이면 이번 달. 메인 화면 전체가 그 달 요약으로 바뀐다
+    @Published var viewMonth: String?
+    @Published var monthSummary: Summary?
+    @Published var monthError: String?
 
-    init() {
-        summary = SharedStore.shared.cachedSummary
+    /// 메인 화면에 보여줄 요약 — 지난 달을 보는 중이면 그 달, 아니면 이번 달
+    var displayed: Summary? { viewMonth == nil ? summary : (monthSummary ?? summary) }
+
+    struct ImportNotice: Equatable {
+        enum Kind { case done, noNewMail, failed }
+        let kind: Kind
+        let text: String
     }
 
-    func saveSettings() {
-        SharedStore.shared.baseURL = baseURL
-        SharedStore.shared.apiToken = apiToken
+    init() {
+        SharedStore.shared.clearLegacySettings()
+        // 뱅크샐러드 내보내기 알림은 2026-09-27에 없앴다(사용자: "필요없어") — 예전 버전이 예약해 둔 알림도 취소
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["banksalad-export-reminder"])
+        UserDefaults.standard.removeObject(forKey: "exportReminderEnabled")
+        summary = SharedStore.shared.cachedSummary
     }
 
     /// 서버에 캐시된 요약 가져오기(빠름). 서버 쪽 재계산은 스케줄·결제 문자가 한다.
     func load() async {
-        saveSettings()
         isLoading = true
         errorText = nil
         defer { isLoading = false }
@@ -36,18 +49,77 @@ final class ExpenseViewModel: ObservableObject {
             loadedAt = Date()
             // 위젯도 새 값으로 다시 그리게 합니다
             WidgetCenter.shared.reloadAllTimelines()
-            // 알림 허용 창에 답할 때까지 '불러오는 중'이 안 풀리지 않게 따로 돌린다
-            Task { await ExportReminder.reschedule(exportedAt: KST.parse(fresh.exportedAt)) }
+            // 지난 달을 보는 중이면 그 달도 새로(체크·고정비가 바뀌었을 수 있어서)
+            if let month = viewMonth, let past = try? await APIClient.shared.fetchSummary(month: month), viewMonth == month {
+                monthSummary = past
+            }
         } catch {
             errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
+    /// 월별 지출에서 달 고르기. 진행 중인 이번 달이나 nil이면 이번 달로 돌아간다.
+    func showMonth(_ month: String?) async {
+        let current = summary?.monthlyTotals?.first(where: \.isPartial)?.month
+        guard let month, month != current else {
+            withAnimation(.snappy) { viewMonth = nil; monthSummary = nil; monthError = nil }
+            return
+        }
+        withAnimation(.snappy) { viewMonth = month; monthError = nil }
+        do {
+            let fresh = try await APIClient.shared.fetchSummary(month: month)
+            guard viewMonth == month else { return }
+            withAnimation(.snappy) { monthSummary = fresh }
+        } catch {
+            monthError = (error as? APIError)?.errorDescription ?? error.localizedDescription
         }
     }
 
     /// 이번 달 예산 저장(0 = 없음). 서버가 새 예산으로 다시 계산한 요약을 돌려주므로 화면·위젯을 바로 바꾼다.
     /// 실패하면 이유를 담은 에러를 던진다 — 설정 화면이 그 자리에 보여 준다.
     func saveBudget(_ amount: Int) async throws {
-        saveSettings()
         let fresh = try await APIClient.shared.setBudget(amount)
+        withAnimation(.snappy) { summary = fresh }
+        loadedAt = Date()
+        errorText = nil
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// 뱅크샐러드 불러오기(정기 확인 대신 사용자가 내보낸 뒤 누른다). 결과를 importNotice로 몇 초 보여 준다.
+    func importBanksalad() async {
+        guard !importing else { return }
+        importing = true
+        importNotice = nil
+        let notice: ImportNotice
+        do {
+            let fresh = try await APIClient.shared.importBanksalad()
+            withAnimation(.snappy) { summary = fresh }
+            loadedAt = Date()
+            errorText = nil
+            WidgetCenter.shared.reloadAllTimelines()
+            if fresh.importResult?.changed == false {
+                notice = ImportNotice(kind: .noNewMail, text: "새 내보내기 메일이 아직 없어요. 잠시 뒤 다시 눌러 보세요.")
+            } else {
+                let when = KST.parse(fresh.exportedAt).map { "\(KST.short($0)) " } ?? ""
+                var text = "✓ \(when)내보낸 파일 반영"
+                if let shown = fresh.deposits?.count {
+                    text += " · 입금 \(shown)건 · 숨김 \(fresh.hiddenDeposits?.count ?? 0)건"
+                }
+                notice = ImportNotice(kind: .done, text: text)
+            }
+        } catch {
+            let reason = (error as? APIError)?.errorDescription ?? error.localizedDescription
+            notice = ImportNotice(kind: .failed, text: "불러오지 못했어요. \(reason)")
+        }
+        importing = false
+        withAnimation { importNotice = notice }
+        try? await Task.sleep(for: .seconds(notice.kind == .failed ? 8 : 4))
+        if importNotice == notice { withAnimation { importNotice = nil } }
+    }
+
+    /// 받은 돈 체크/해제·고정비 추가/빼기. 서버가 다시 계산한 요약을 돌려주므로 화면·위젯을 바로 바꾼다.
+    func saveMark(_ request: () async throws -> Summary) async throws {
+        let fresh = try await request()
         withAnimation(.snappy) { summary = fresh }
         loadedAt = Date()
         errorText = nil
@@ -64,17 +136,26 @@ struct ContentView: View {
 
     enum Sheet: String, Identifiable {
         /// budget = 설정 화면을 예산 칸에 커서를 둔 채로 연다(요약 카드의 「이번 달 예산 설정」)
-        case categories, fixed, settings, budget
+        /// months = 월별 지출(요약 카드의 기간 태그 ▾)
+        case categories, deposits, fixed, settings, budget, months
         var id: String { rawValue }
+    }
+
+    /// 지난 달을 보는 중이면 "7월 지출"
+    private var navTitle: String {
+        guard let month = model.viewMonth, let m = Int(month.suffix(2)) else { return "이번 달 지출" }
+        return "\(m)월 지출"
     }
 
     private var hasFixedExpenses: Bool { !(model.summary?.fixedExpenses ?? []).isEmpty }
     private var hasCategories: Bool { !(model.summary?.byCategory ?? []).isEmpty }
+    /// 서버가 받은 돈 목록을 보내줄 때만(옛 서버면 숨김)
+    private var hasDeposits: Bool { model.summary?.deposits != nil }
 
     var body: some View {
         NavigationStack {
             content
-                .navigationTitle("이번 달 지출")
+                .navigationTitle(navTitle)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         if hasCategories {
@@ -83,6 +164,13 @@ struct ContentView: View {
                                     .symbolEffect(.bounce, value: taps[.categories, default: 0])
                             }
                             .accessibilityLabel("카테고리")
+                        }
+                        if hasDeposits {
+                            Button { open(.deposits) } label: {
+                                Image(systemName: "arrow.down.left")
+                                    .symbolEffect(.bounce, value: taps[.deposits, default: 0])
+                            }
+                            .accessibilityLabel("받은 돈")
                         }
                         if hasFixedExpenses {
                             Button { open(.fixed) } label: {
@@ -101,11 +189,13 @@ struct ContentView: View {
                 .sheet(item: $sheet) { which in
                     switch which {
                     case .categories:
-                        if let summary = model.summary { CategoryScreen(summary: summary) }
+                        if let summary = model.displayed { CategoryScreen(summary: summary) }
+                    case .months:
+                        MonthsScreen(model: model)
+                    case .deposits:
+                        DepositsScreen(model: model)
                     case .fixed:
-                        if let items = model.summary?.fixedExpenses {
-                            FixedExpensesScreen(items: items, expectedTotal: model.summary?.fixedExpensesTotal)
-                        }
+                        FixedExpensesScreen(model: model)
                     case .settings:
                         SettingsScreen(model: model)
                     case .budget:
@@ -119,6 +209,8 @@ struct ContentView: View {
                     if let raw = ProcessInfo.processInfo.environment["OPEN_SHEET"], let which = Sheet(rawValue: raw) {
                         open(which)
                     }
+                    // `SIMCTL_CHILD_OPEN_MONTH=2026-07`로 지난 달 보기로 바로 시작
+                    if let month = ProcessInfo.processInfo.environment["OPEN_MONTH"] { await model.showMonth(month) }
                     #endif
                 }
                 .refreshable { await model.load() }
@@ -135,8 +227,10 @@ struct ContentView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let summary = model.summary {
-            SummaryScreen(summary: summary, model: model, onSetBudget: { open(.budget) })
+        if let summary = model.displayed {
+            SummaryScreen(summary: summary, model: model,
+                          onSetBudget: { open(.budget) },
+                          onOpenMonths: { open(.months) })
         } else if !SharedStore.shared.isConfigured {
             LoadFailedScreen(message: APIError.notConfigured.errorDescription ?? "",
                              retry: { Task { await model.load() } },

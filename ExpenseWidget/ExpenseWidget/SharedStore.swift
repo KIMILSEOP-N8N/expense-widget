@@ -1,18 +1,18 @@
 import Foundation
 
-/// 서버 주소·토큰과 마지막으로 받아온 요약을 보관하는 저장소.
+/// 마지막으로 받아온 요약을 보관하는 저장소(서버 주소·토큰은 빌드에 든 Config 값을 그대로 돌려준다).
 ///
 /// 앱과 위젯은 서로 다른 프로세스입니다. 둘이 저장소를 공유하려면 App Group이 필요한데,
 /// 아직 설정하지 않았습니다(Config.appGroupIdentifier가 예시값). 그래서 이 구조체는 두 경우 모두 동작합니다.
 ///
-///   · App Group 설정됨 → 앱에서 설정을 바꾸면 위젯에도 바로 반영됩니다.
-///   · 설정 전(지금)    → 각자 저장하고, 기본값은 Config.swift 에서 읽습니다.
+///   · App Group 설정됨 → 앱이 받은 요약 캐시를 위젯도 같이 봅니다.
+///   · 설정 전(지금)    → 각자 저장합니다.
 struct SharedStore {
     static let shared = SharedStore()
 
     private let defaults: UserDefaults
 
-    /// App Group 컨테이너가 실제로 잡혔는지. 앱 설정 화면에서 안내 문구를 띄우는 데 씁니다.
+    /// App Group 컨테이너가 실제로 잡혔는지
     let usingAppGroup: Bool
 
     private init() {
@@ -44,26 +44,23 @@ struct SharedStore {
     }
 
     // MARK: - 설정
-    // 저장된 값이 없으면 Config.swift 의 기본값으로 떨어집니다.
+    // 서버 주소·토큰은 항상 빌드에 들어 있는 값(Config.swift·Secrets.swift)을 쓴다. 예전엔 앱 설정 화면에서 바꿔
+    // 폰에 저장할 수 있었는데, 앱이 불러올 때마다 그 값을 저장해 두는 바람에 토큰을 바꿔 새로 빌드해도 폰은 옛 토큰을
+    // 계속 쓰는 함정이 있었다(위젯은 애초에 그 값을 안 읽음). 2026-09-27에 입력 칸을 없애고 저장된 값도 지운다.
 
     var baseURL: String {
-        get {
-            let stored = defaults.string(forKey: Key.baseURL) ?? ""
-            return stored.isEmpty ? Config.defaultBaseURL : stored
-        }
-        nonmutating set {
-            defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Key.baseURL)
-        }
+        #if DEBUG
+        // 개발용: 시뮬레이터에서 `SIMCTL_CHILD_SUMMARY_URL=http://localhost:8787/webhook/expense-summary`로 로컬 테스트 서버를 본다
+        if let override = ProcessInfo.processInfo.environment["SUMMARY_URL"], !override.isEmpty { return override }
+        #endif
+        return Config.defaultBaseURL
     }
+    var apiToken: String { Config.defaultAPIToken }
 
-    var apiToken: String {
-        get {
-            let stored = defaults.string(forKey: Key.apiToken) ?? ""
-            return stored.isEmpty ? Config.defaultAPIToken : stored
-        }
-        nonmutating set {
-            defaults.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: Key.apiToken)
-        }
+    /// 예전 버전이 폰에 저장해 둔 주소·토큰을 지운다(앱 시작 때 한 번)
+    func clearLegacySettings() {
+        defaults.removeObject(forKey: Key.baseURL)
+        defaults.removeObject(forKey: Key.apiToken)
     }
 
     var isConfigured: Bool {

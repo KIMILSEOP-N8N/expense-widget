@@ -18,8 +18,12 @@ struct CalendarCard: View {
     private var month: Int { Int(summary.periodStart.dropFirst(5).prefix(2)) ?? 0 }
     private var todayAmount: Int { byDayMap[summary.periodEnd] ?? 0 }
     private var topDay: DayTotal? { summary.byDay.filter { $0.amount > 0 }.max { $0.amount < $1.amount } }
-    /// 지나간 날 중 지출이 0원인 날(오늘은 아직 안 끝났으니 빼고 센다)
-    private var noSpendDays: Int { summary.byDay.filter { $0.amount == 0 && $0.date != summary.periodEnd }.count }
+    /// 지나간 날 중 지출이 0원인 날(오늘은 아직 안 끝났으니 빼고 센다 — 지난 달이면 전부)
+    private var noSpendDays: Int {
+        summary.byDay.filter { $0.amount == 0 && (summary.isPastMonth || $0.date != summary.periodEnd) }.count
+    }
+    /// 머리 숫자 — 이번 달이면 오늘 쓴 돈, 지난 달이면 하루 평균
+    private var headlineAmount: Int { summary.isPastMonth ? summary.dailyAverage : todayAmount }
 
     /// 그 달 1일의 요일. 0=일요일 … 6=토요일 (JS의 Date.getDay()와 동일한 기준)
     private var firstWeekday: Int {
@@ -36,11 +40,11 @@ struct CalendarCard: View {
     var body: some View {
         MonoCard(label: "캘린더", tag: month > 0 ? "\(month)월" : nil) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(Won.plain(todayAmount))
+                Text(Won.plain(headlineAmount))
                     .font(.system(size: 22, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                    .contentTransition(.numericText(value: Double(todayAmount)))
-                Text("원 · 오늘")
+                    .contentTransition(.numericText(value: Double(headlineAmount)))
+                Text(summary.isPastMonth ? "원 · 하루 평균" : "원 · 오늘")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -66,8 +70,7 @@ struct CalendarCard: View {
                     DayDetail(
                         date: selectedDate,
                         amount: byDayMap[selectedDate] ?? 0,
-                        transactions: summary.transactions ?? summary.recent,
-                        isComplete: summary.transactions != nil
+                        transactions: summary.transactions ?? summary.recent
                     )
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
@@ -88,6 +91,7 @@ struct CalendarCard: View {
             }
         }
         .sensoryFeedback(.selection, trigger: selectedDate)
+        .onChange(of: summary.periodStart) { selectedDate = nil }   // 다른 달로 바꾸면 고른 날짜는 풀기
     }
 
     @ViewBuilder
@@ -95,7 +99,7 @@ struct CalendarCard: View {
         let ds = String(format: "%04d-%02d-%02d", year, month, day)
         if let amount = byDayMap[ds] {
             let ratio = Double(amount) / Double(maxAmount)
-            let isToday = ds == summary.periodEnd
+            let isToday = !summary.isPastMonth && ds == summary.periodEnd
             let isSelected = ds == selectedDate
             Button {
                 withAnimation(.snappy) {
@@ -171,8 +175,6 @@ struct DayDetail: View {
     let date: String
     let amount: Int
     let transactions: [Transaction]
-    /// true면 transactions가 이번 달 전체, false면 최근 20건뿐
-    let isComplete: Bool
 
     private var items: [Transaction] {
         transactions.filter { $0.date == date }.sorted { $0.time < $1.time }
@@ -205,19 +207,12 @@ struct DayDetail: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else if items.isEmpty {
-                Text(isComplete
-                     ? "이 날 내역을 찾지 못했습니다."
-                     : "지금 서버는 최근 20건만 보내줘서 이 날짜 내역은 아직 안 보여요(총액은 정확합니다).")
+                Text("이 날 내역을 찾지 못했습니다.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(items) { tx in
                     TransactionRow(tx: tx, showDate: false)
-                }
-                if !isComplete {
-                    Text("지금 서버는 최근 20건만 보내줘서, 이 날 내역이 다 안 보일 수 있어요.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                 }
             }
         }

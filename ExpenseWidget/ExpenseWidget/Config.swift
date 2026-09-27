@@ -18,6 +18,12 @@ enum Config {
     /// 이번 달 예산을 저장하는 n8n 웹훅 — 요약 주소와 같은 자리의 마지막 경로만 다르다(…/webhook/expense-budget)
     static let budgetWebhookPath = "expense-budget"
 
+    /// 받은 돈 체크·고정비 직접 추가를 저장하는 n8n 웹훅(…/webhook/expense-marks)
+    static let marksWebhookPath = "expense-marks"
+
+    /// 뱅크샐러드 내보내기 메일을 그 자리에서 읽어 반영하는 n8n 웹훅(…/webhook/expense-import) — 정기 확인 대신
+    static let importWebhookPath = "expense-import"
+
     /// n8n 「설정값 (웹훅)」 노드의 apiToken 값과 동일해야 합니다.
     /// 값 자체는 git에 안 올라가는 Secrets.swift에 있다.
     static let defaultAPIToken = Secrets.apiToken

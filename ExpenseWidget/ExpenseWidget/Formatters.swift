@@ -55,6 +55,7 @@ nonisolated enum SourceName {
         s = s.replacingOccurrences(of: " 간편결제", with: "")
         if s.hasSuffix("현대카드") { return "현대카드" }
         if (s.contains("통장") || s.contains("예금")) && (s.hasPrefix("KB") || s.contains("국민")) { return "국민은행" }
+        if (s.contains("통장") || s.contains("예금")) && s.hasPrefix("우리") { return "우리은행" }   // "우리 SUPER주거래 통장"(급여 계좌)
         return s.isEmpty ? raw : s
     }
 }
@@ -87,20 +88,9 @@ nonisolated enum KST {
         return String(format: "%d/%d %02d:%02d", c.month ?? 0, c.day ?? 0, c.hour ?? 0, c.minute ?? 0)
     }
 
-    /// n8n 「스케줄」 노드가 뱅크샐러드 메일을 확인하는 시각(KST). 스케줄을 바꾸면 같이 바꾼다(preflight.html CHECK_HOURS_KST도).
-    /// 앱의 "다음 확인"·정기 확인 지연 경고와 위젯 새로고침 시각이 이걸 쓴다.
-    static let serverCheckHours = [9, 12, 15, 18, 21, 23]
-
-    /// now 이후 첫 정기 확인 시각
-    static func nextServerCheck(after now: Date = Date()) -> Date {
-        let today = calendar.startOfDay(for: now)
-        for dayOffset in 0...1 {
-            guard let day = calendar.date(byAdding: .day, value: dayOffset, to: today) else { continue }
-            for hour in serverCheckHours {
-                if let time = calendar.date(byAdding: .hour, value: hour, to: day), time > now { return time }
-            }
-        }
-        return now.addingTimeInterval(3600)
+    /// now 이후 첫 자정(KST) — 위젯이 날짜가 바뀌면 "오늘"·월초 요약을 새로 받게
+    static func nextMidnight(after now: Date = Date()) -> Date {
+        calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(3600)
     }
 
     /// "2026-09" — 요약이 어느 달 것인지 비교할 때

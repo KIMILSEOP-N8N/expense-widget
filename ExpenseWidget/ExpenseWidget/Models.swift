@@ -7,7 +7,7 @@ import Foundation
 
 nonisolated struct Summary: Codable, Equatable {
     var updatedAtKst: String
-    /// 요약을 계산한 시각(ISO8601, 소수점 초 포함). 정기 확인이 제때 돌았는지 보는 데 쓴다.
+    /// 요약을 계산한 시각(ISO8601, 소수점 초 포함). 서버가 요약 요청마다 원장에서 다시 계산하므로 보통 받은 시각이다.
     var updatedAt: String?
     var periodStart: String
     var periodEnd: String
@@ -55,6 +55,23 @@ nonisolated struct Summary: Codable, Equatable {
     /// 고정비 전체 예상 합계(이미 나간 실제 금액 + 아직 안 나간 항목의 예상 금액).
     /// 옛 응답(필드 없음)이면 nil — 화면에서 fixedExpenses 로 직접 합산해 폴백한다.
     var fixedExpensesTotal: Int?
+    /// 「받은 돈」 화면용: 이번 달 들어온 돈(최신순). returned가 true면 지출에서 뺀 것.
+    /// 옛 서버 응답엔 없어서 nil — 그때는 받은 돈 아이콘을 숨긴다.
+    var deposits: [Deposit]?
+    /// 서버가 걸러낸 입금(충전·내 계좌끼리·자산 등록 — reason). 받은 돈 화면 맨 아래 「숨긴 입금」에 접어서 보여준다.
+    /// 규칙이 틀려 빠진 입금도 여기서 찾아 체크할 수 있게. 월급은 서버가 여기에도 안 보낸다.
+    var hiddenDeposits: [Deposit]?
+    /// 체크한 입금 합계. total·widgetTotal은 이미 이만큼 뺀 값이다(byCategory의 '돌려받은 돈' 줄).
+    var returnedTotal: Int?
+    /// 「뱅크샐러드 불러오기」 응답에만 붙는다 — 이번에 읽은 파일과 새 파일이었는지
+    var importResult: ImportResult?
+    /// 월별 지출(오래된 달 → 이번 달, 이번 달은 partial). 서버가 보관 중인 달만(최대 13개월) — 기간 태그 ▾ → 월별 시트
+    var monthlyTotals: [MonthTotal]?
+    /// 보는 달의 지난달 날짜별 금액 — 누적 그래프의 회색 비교선. 지난달 데이터가 없으면 빈 배열
+    var lastMonthByDay: [DayTotal]?
+    /// true면 지난 달 요약(GET ?month=2026-07) — 그 달 전체, 예산·불러오기는 없음
+    var pastMonth: Bool?
+    var isPastMonth: Bool { pastMonth == true }
 
     /// 서버가 붙여주지 않는 필드가 생겨도 앱이 죽지 않도록 기본값을 둡니다.
     init(from decoder: Decoder) throws {
@@ -87,6 +104,13 @@ nonisolated struct Summary: Codable, Equatable {
         hasSourceError = try c.decodeIfPresent(Bool.self, forKey: .hasSourceError)
         fixedExpenses = try c.decodeIfPresent([FixedExpenseStatus].self, forKey: .fixedExpenses)
         fixedExpensesTotal = try c.decodeIfPresent(Int.self, forKey: .fixedExpensesTotal)
+        deposits = (try? c.decodeIfPresent([Lossy<Deposit>].self, forKey: .deposits))?.compactMap(\.value)
+        hiddenDeposits = (try? c.decodeIfPresent([Lossy<Deposit>].self, forKey: .hiddenDeposits))?.compactMap(\.value)
+        returnedTotal = try? c.decodeIfPresent(Int.self, forKey: .returnedTotal)
+        importResult = try? c.decodeIfPresent(ImportResult.self, forKey: .importResult)
+        monthlyTotals = try? c.decodeIfPresent([MonthTotal].self, forKey: .monthlyTotals)
+        lastMonthByDay = try? c.decodeIfPresent([DayTotal].self, forKey: .lastMonthByDay)
+        pastMonth = try? c.decodeIfPresent(Bool.self, forKey: .pastMonth)
     }
 
     /// 위젯에 ⚠를 띄워야 하는 데이터 상태 — 뱅크샐러드 내보내기가 오래됐거나(stale) 일부 출처를 못 읽음.
@@ -131,6 +155,13 @@ nonisolated struct Summary: Codable, Equatable {
         hasSourceError = nil
         fixedExpenses = nil
         fixedExpensesTotal = nil
+        deposits = nil
+        hiddenDeposits = nil
+        returnedTotal = nil
+        importResult = nil
+        monthlyTotals = nil
+        lastMonthByDay = nil
+        pastMonth = nil
     }
 
     /// 이번 달 몇 번째 날인지 (예산 페이스 계산용)
@@ -139,10 +170,11 @@ nonisolated struct Summary: Codable, Equatable {
         return Double(daysElapsed) / Double(daysInMonth)
     }
 
-    /// 예산 대비 지금 속도가 적정한지. true면 예산을 넘길 페이스.
+    /// 예산 대비 지금 속도가 적정한지. true면 예산을 넘길 페이스 — 서버의 이달 예상(생활비는 지금 속도로 늘리고
+    /// 고정비는 한 번만 더한 값, aggregate.js)이 예산보다 크면. 예전엔 "쓴 비율 > 달이 지난 비율"이라 월초 월세에 흔들렸다.
     var isOverPace: Bool {
         guard budget > 0 else { return false }
-        return budgetUsedRatio > monthProgress
+        return projectedMonth > budget
     }
 }
 
@@ -258,6 +290,8 @@ nonisolated struct Transaction: Codable, Equatable, Identifiable {
 
     var id: String { "\(seq)|\(date)\(time)\(amount)\(merchant)" }
     var isFromSms: Bool { origin == "sms" }
+    /// 「받은 돈」에서 체크해 지출에서 뺀 입금('돌려받은 돈' 카테고리, 음수)
+    var isReturned: Bool { origin == "returned" }
     var isEstimated: Bool { estimated == true }
     /// 취소·환불
     var isRefund: Bool { amount < 0 }
@@ -301,6 +335,48 @@ nonisolated struct DateRange: Codable, Equatable {
     var end: String
 }
 
+/// 월별 지출 한 달치. month "2026-07", partial이면 진행 중인 이번 달
+nonisolated struct MonthTotal: Codable, Equatable, Identifiable {
+    var month: String
+    var total: Int
+    var partial: Bool?
+    var id: String { month }
+    var isPartial: Bool { partial == true }
+    var monthNumber: Int { Int(month.suffix(2)) ?? 0 }
+    var year: Int { Int(month.prefix(4)) ?? 0 }
+}
+
+/// 「뱅크샐러드 불러오기」 결과. changed가 false면 Gmail의 최신 내보내기 메일이 지난번과 같은 것(새 메일이 아직 안 옴).
+nonisolated struct ImportResult: Codable, Equatable {
+    var file: String?
+    var exportedAt: String?
+    var changed: Bool?
+}
+
+/// 「받은 돈」 목록의 입금 하나. 서버(aggregate.js)가 뱅크샐러드 입금·국민은행 입금 문자를 합쳐 보낸다.
+nonisolated struct Deposit: Codable, Equatable, Identifiable {
+    var id: String
+    var date: String
+    var time: String
+    var amount: Int
+    /// 보낸 사람 또는 적요
+    var merchant: String
+    var source: String?
+    /// true면 체크됨 — '돌려받은 돈'으로 이번 달 지출에서 빠져 있다
+    var returned: Bool?
+    /// 숨긴 입금이면 걸러낸 이유("충전"·"내 계좌끼리"·"자산 등록")
+    var reason: String?
+
+    var isReturned: Bool { returned == true }
+
+    /// "2026-09-21" → "9/21"
+    var shortDate: String {
+        let parts = date.split(separator: "-")
+        guard parts.count == 3 else { return date }
+        return "\(Int(parts[1]) ?? 0)/\(Int(parts[2]) ?? 0)"
+    }
+}
+
 /// "고정비" 화면의 항목 하나. 서버(aggregate.js)가 FIXED_EXPENSES 목록을 이번 달
 /// 전체 내역과 대조해서 계산해준다 — status가 "paid"면 이미 나갔다는 뜻, "pending"이면
 /// 아직 날짜가 안 돼서 그렇다는 뜻(문제가 아님).
@@ -315,9 +391,14 @@ nonisolated struct FixedExpenseStatus: Codable, Equatable, Identifiable {
     var isEstimated: Bool?
     /// 예상치의 출처: "lastMonth"(지난달 같은 항목의 실제 결제액) / "preset"(미리 정해 둔 값)
     var expectedFrom: String?
-    var id: String { name }
+    /// 결제된 항목이면 그 결제의 가게 이름, 직접 추가한 항목이면 저장된 가게 이름(빼기 요청에 쓴다)
+    var merchant: String?
+    /// true면 사용자가 지출 내역에서 골라 추가한 고정비(매달 반복)
+    var manual: Bool?
+    var id: String { isManual ? "manual|\(name)" : name }
 
     var isPaid: Bool { status == "paid" }
+    var isManual: Bool { manual == true }
 
     /// "2026-09-10" → "9/10"
     var shortDate: String? {

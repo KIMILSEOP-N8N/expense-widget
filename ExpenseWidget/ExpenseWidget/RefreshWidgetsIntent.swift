@@ -3,7 +3,7 @@ import WidgetKit
 
 /// 단축어 동작 「지출 위젯 새로고침」 — 서버에서 요약을 다시 받고 위젯을 바로 다시 그리게 한다.
 /// 결제 문자 자동화 단축어(문자 → POST /webhook/expense-sms)의 마지막 동작으로 넣어 두면,
-/// 서버가 문자를 반영한 직후 위젯 숫자가 바뀐다(안 넣으면 위젯은 30분 간격으로만 다시 불러온다).
+/// 서버가 문자를 반영한 직후 위젯 숫자가 바뀐다(안 넣으면 위젯은 1시간 간격·자정 직후에만 다시 불러온다).
 /// 앱을 열지 않고 뒤에서 돈다.
 struct RefreshWidgetsIntent: AppIntent {
     static let title: LocalizedStringResource = "지출 위젯 새로고침"

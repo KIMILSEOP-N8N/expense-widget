@@ -12,17 +12,24 @@ struct SummaryScreen: View {
     var isPlaceholder = false
     /// 이번 달 예산이 없을 때 요약 카드의 「이번 달 예산 설정」 → 설정 화면
     var onSetBudget: (() -> Void)? = nil
-
-    /// 이번 실행에서 서버를 제대로 불러왔을 때만 "정기 확인 지연"을 따진다(캐시만 보고 오해하지 않게)
-    private var missedCheck: Date? {
-        guard !isPlaceholder, model.loadedAt != nil, model.errorText == nil else { return nil }
-        return Freshness.missedCheck(updatedAt: KST.parse(summary.updatedAt))
-    }
+    /// 기간 태그 ▾ → 월별 지출 시트
+    var onOpenMonths: (() -> Void)? = nil
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
-                HeroCard(summary: summary, missedCheck: missedCheck, onSetBudget: isPlaceholder ? nil : onSetBudget)
+                if let month = model.viewMonth, !isPlaceholder {
+                    MonthBanner(month: month, loading: model.monthSummary == nil && model.monthError == nil,
+                                error: model.monthError) {
+                        Task { await model.showMonth(nil) }
+                    }
+                }
+                HeroCard(summary: summary,
+                         onOpenMonths: isPlaceholder ? nil : onOpenMonths,
+                         importing: model.importing,
+                         importNotice: model.importNotice,
+                         onImport: isPlaceholder ? nil : { Task { await model.importBanksalad() } },
+                         onSetBudget: isPlaceholder ? nil : onSetBudget)
                 if let errorText = model.errorText, !isPlaceholder {
                     WarningBox(text: "새로 불러오지 못해 마지막으로 받은 내용을 보여주고 있어요. \(errorText)",
                                systemImage: "exclamationmark.icloud")
@@ -43,9 +50,38 @@ struct SummaryScreen: View {
 
 // MARK: - 요약 카드
 
+/// 지난 달을 보는 중일 때 맨 위 띠 — "7월 보는 중 · 이번 달로"
+struct MonthBanner: View {
+    let month: String
+    var loading = false
+    var error: String?
+    let back: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if loading { ProgressView().controlSize(.small) }
+            Text(error.map { "불러오지 못했어요. \($0)" } ?? "\(Int(month.suffix(2)) ?? 0)월 보는 중")
+                .lineLimit(2)
+            Spacer()
+            Button("이번 달로", action: back)
+                .fontWeight(.semibold)
+        }
+        .font(.subheadline)
+        .foregroundStyle(error == nil ? Color.accentColor : Color.red)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background((error == nil ? Color.accentColor : Color.red).opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+}
+
 struct HeroCard: View {
     let summary: Summary
-    var missedCheck: Date?
+    /// 기간 태그를 누르면 월별 지출 — 서버가 월별 합계를 보낼 때만
+    var onOpenMonths: (() -> Void)? = nil
+    var importing = false
+    var importNotice: ExpenseViewModel.ImportNotice?
+    /// 「뱅크샐러드 불러오기」 — 자리표시(불러오는 중 화면)에선 nil
+    var onImport: (() -> Void)? = nil
     var onSetBudget: (() -> Void)? = nil
 
     /// "9월 1–25일"
@@ -57,7 +93,15 @@ struct HeroCard: View {
     }
 
     var body: some View {
-        MonoCard(label: "이번 달 지출", tag: periodTag) {
+        // 제목은 화면 제목("이번 달 지출")과 겹쳐서 빼고, 기간 태그만(누르면 월별 지출)
+        MonoCard(label: "", tag: onOpenMonths == nil || summary.monthlyTotals == nil ? periodTag : nil) {
+            if let onOpenMonths, summary.monthlyTotals != nil {
+                Button(action: onOpenMonths) {
+                    MonoTag(text: "\(periodTag) ▾")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("월별 지출")
+            }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(Won.plain(summary.total))
                     .font(.system(size: 36, weight: .bold, design: .rounded))
@@ -74,6 +118,12 @@ struct HeroCard: View {
                         .foregroundStyle(level.tint)
                 }
             }
+            if let returned = summary.returnedTotal, returned > 0 {
+                Text("돌려받은 돈 −\(Won.plain(returned))원 반영")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.green)
+                    .padding(.top, -8)
+            }
 
             if !summary.byDay.isEmpty {
                 CumulativeChart(summary: summary)
@@ -82,7 +132,9 @@ struct HeroCard: View {
 
             StatRow(summary: summary)
 
-            if summary.budget > 0 {
+            if summary.isPastMonth {
+                EmptyView()   // 지난 달엔 예산·불러오기가 의미 없어서
+            } else if summary.budget > 0 {
                 BudgetBullet(summary: summary)
             } else if let onSetBudget {
                 // 예산은 매달 1일에 초기화된다 — 새 달이면 여기서 바로 다시 정한다
@@ -97,15 +149,19 @@ struct HeroCard: View {
                 .foregroundStyle(.secondary)
             }
 
-            FreshnessFooter(summary: summary, missedCheck: missedCheck)
+            if !summary.isPastMonth {
+                FreshnessFooter(summary: summary, importing: importing, importNotice: importNotice, onImport: onImport)
+            }
         }
     }
 }
 
-/// 이번 달 누적 지출 곡선(단조 스플라인 — 점 사이에서 곡선이 부풀거나 꺼지지 않게) + 예산 목표선(1일 0원 → 말일 예산).
-/// 곡선이 점선 아래면 예산 안에서 쓰는 중. amicro Mono Charts의 KPI 카드·Spline 참고.
+/// 이번 달 누적 지출 곡선(단조 스플라인 — 점 사이에서 곡선이 부풀거나 꺼지지 않게) + 예산 목표선(1일 0원 → 말일 예산)
+/// + 지난달 누적(회색, 같은 날짜끼리). 곡선이 점선 아래면 예산 안에서 쓰는 중. amicro Mono Charts의 KPI 카드·Spline 참고.
+/// 누르고 끌면(훑기) 그 날짜의 누적·그날 지출·지난달 같은 날 누적이 뜬다(preflight.html scrubAt과 같은 구성).
 struct CumulativeChart: View {
     let summary: Summary
+    @State private var selectedDay: Int?
 
     private struct Point: Identifiable {
         let day: Int
@@ -114,32 +170,36 @@ struct CumulativeChart: View {
     }
 
     /// 날짜별 합(취소가 더 많은 날은 음수)을 그대로 누적 — 끝점이 합계와 같게
-    private var points: [Point] {
+    private var points: [Point] { cumulative(summary.byDay) }
+    /// 지난달 누적 — 이번 달 말일까지만(지난달이 더 길면 자른다)
+    private var lastPoints: [Point] { Array(cumulative(summary.lastMonthByDay ?? []).prefix(lastDay)) }
+
+    private func cumulative(_ days: [DayTotal]) -> [Point] {
         var total = 0
-        return summary.byDay.map { day in
+        return days.enumerated().map { index, day in
             total += day.amount
-            return Point(day: day.dayOfMonth, value: total)
+            return Point(day: index + 1, value: total)
         }
     }
 
     private var lastDay: Int { max(2, summary.daysInMonth) }
-    private var top: Int { Int(Double(max(1, points.map(\.value).max() ?? 0, summary.budget)) * 1.05) }
+    private var top: Int {
+        Int(Double(max(1, points.map(\.value).max() ?? 0, lastPoints.map(\.value).max() ?? 0, summary.budget)) * 1.05)
+    }
     /// 달 초에 취소만 있으면 누적이 음수일 수 있다
     private var bottom: Int { min(0, points.map(\.value).min() ?? 0) }
+    private var month: Int { Int(summary.periodStart.dropFirst(5).prefix(2)) ?? 0 }
+
+    /// "지난달 이맘때보다 N원 적게" — 마지막 날까지 누적을 지난달 같은 날까지와 비교
+    private var comparison: (diff: Int, word: String)? {
+        guard let now = points.last, !lastPoints.isEmpty else { return nil }
+        let then = lastPoints[min(now.day, lastPoints.count) - 1].value
+        return (now.value - then, summary.isPastMonth ? "지난달 같은 날" : "지난달 이맘때")
+    }
 
     var body: some View {
-        VStack(spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
             Chart {
-                ForEach(points) { point in
-                    AreaMark(x: .value("날짜", point.day), y: .value("금액", point.value), stacking: .unstacked)
-                        .interpolationMethod(.monotone)
-                        .foregroundStyle(LinearGradient(colors: [Color.primary.opacity(0.2), Color.primary.opacity(0)],
-                                                        startPoint: .top, endPoint: .bottom))
-                    LineMark(x: .value("날짜", point.day), y: .value("금액", point.value), series: .value("선", "누적"))
-                        .interpolationMethod(.monotone)
-                        .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
-                        .foregroundStyle(Color.primary)
-                }
                 if summary.budget > 0 {
                     LineMark(x: .value("날짜", 1), y: .value("금액", 0), series: .value("선", "예산"))
                         .lineStyle(StrokeStyle(lineWidth: 1.2, dash: [3, 4]))
@@ -153,7 +213,39 @@ struct CumulativeChart: View {
                                 .foregroundStyle(.secondary)
                         }
                 }
-                if let last = points.last {
+                ForEach(lastPoints) { point in
+                    LineMark(x: .value("날짜", point.day), y: .value("금액", point.value), series: .value("선", "지난달"))
+                        .interpolationMethod(.monotone)
+                        .lineStyle(StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
+                        .foregroundStyle(Color.secondary.opacity(0.55))
+                }
+                ForEach(points) { point in
+                    AreaMark(x: .value("날짜", point.day), y: .value("금액", point.value), stacking: .unstacked)
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(LinearGradient(colors: [Color.primary.opacity(0.2), Color.primary.opacity(0)],
+                                                        startPoint: .top, endPoint: .bottom))
+                    LineMark(x: .value("날짜", point.day), y: .value("금액", point.value), series: .value("선", "누적"))
+                        .interpolationMethod(.monotone)
+                        .lineStyle(StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+                        .foregroundStyle(Color.primary)
+                }
+                if let day = selectedDay, let point = points.first(where: { $0.day == day }) {
+                    RuleMark(x: .value("날짜", day))
+                        .lineStyle(StrokeStyle(lineWidth: 1))
+                        .foregroundStyle(Color.secondary)
+                        .annotation(position: .top, spacing: 0,
+                                    overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                            scrubTip(day: day, value: point.value)
+                        }
+                    if let then = lastPoints.first(where: { $0.day == day }) {
+                        PointMark(x: .value("날짜", day), y: .value("금액", then.value))
+                            .symbolSize(22)
+                            .foregroundStyle(Color.secondary)
+                    }
+                    PointMark(x: .value("날짜", day), y: .value("금액", point.value))
+                        .symbolSize(40)
+                        .foregroundStyle(Color.primary)
+                } else if let last = points.last {
                     PointMark(x: .value("날짜", last.day), y: .value("금액", last.value))
                         .symbolSize(36)
                         .foregroundStyle(Color.primary)
@@ -163,7 +255,9 @@ struct CumulativeChart: View {
             .chartYScale(domain: bottom...top)
             .chartXAxis(.hidden)
             .chartYAxis(.hidden)
+            .chartXSelection(value: $selectedDay)
             .frame(height: 88)
+            .sensoryFeedback(.selection, trigger: selectedDay)
 
             HStack {
                 Text("1일")
@@ -172,9 +266,36 @@ struct CumulativeChart: View {
             }
             .font(.system(size: 9.5, design: .monospaced))
             .foregroundStyle(.secondary)
+
+            if let comparison {
+                (Text("── \(comparison.word)보다 ")
+                 + Text("\(Won.plain(abs(comparison.diff)))원 \(comparison.diff <= 0 ? "적게" : "많이")")
+                    .fontWeight(.semibold)
+                    .foregroundColor(comparison.diff <= 0 ? .green : .orange))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.top, 4)
+            }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("이번 달 누적 지출 곡선")
+    }
+
+    /// 훑기 말풍선 — "9/17 · 누적 132만 / 그날 14,700원 · 지난달 118만"
+    private func scrubTip(day: Int, value: Int) -> some View {
+        let spent = summary.byDay.first { $0.dayOfMonth == day }?.amount ?? 0
+        let then = lastPoints.first { $0.day == day }?.value
+        return VStack(alignment: .leading, spacing: 1) {
+            Text("\(month)/\(day) · 누적 \(Won.compact(value))")
+            Text("그날 \(Won.plain(spent))원" + (then.map { " · 지난달 \(Won.compact($0))" } ?? ""))
+                .foregroundStyle(.secondary)
+        }
+        .font(.system(size: 10.5, design: .monospaced))
+        .padding(.horizontal, 7)
+        .padding(.vertical, 4)
+        .background(AppColor.card, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(AppColor.hairlineStrong))
+        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
     }
 }
 
@@ -182,13 +303,25 @@ struct CumulativeChart: View {
 struct StatRow: View {
     let summary: Summary
 
+    /// 지난 달 보기: 그 전달 합계 대비 "+10%"
+    private var vsPrevious: String {
+        let prev = (summary.lastMonthByDay ?? []).reduce(0) { $0 + $1.amount }
+        guard prev > 0 else { return "-" }
+        let pct = Int(((Double(summary.total) / Double(prev) - 1) * 100).rounded())
+        return pct > 0 ? "+\(pct)%" : "\(pct)%"
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             StatCell(label: "건수", value: "\(summary.transactionCount)")
             Divider().frame(height: 30)
             StatCell(label: "하루 평균", value: Won.plain(summary.dailyAverage))
             Divider().frame(height: 30)
-            StatCell(label: "이달 예상", value: Won.plain(summary.projectedMonth))
+            if summary.isPastMonth {
+                StatCell(label: "전월 대비", value: vsPrevious)   // 지난 달엔 "이달 예상" 대신
+            } else {
+                StatCell(label: "이달 예상", value: Won.plain(summary.projectedMonth))
+            }
         }
     }
 }
@@ -221,14 +354,6 @@ struct BudgetBullet: View {
     private var usedPercent: Int { Int((summary.budgetUsedRatio * 100).rounded()) }
     private var monthPercent: Int { Int((summary.monthProgress * 100).rounded()) }
 
-    private var caption: String {
-        switch level {
-        case .critical: "예산 \(Won.plain(abs(summary.budgetRemaining)))원 초과"
-        case .warning: "예산 \(usedPercent)% 사용 · 달의 \(monthPercent)%가 지났으니 이 속도면 넘깁니다"
-        case .good: "예산 \(usedPercent)% 사용 · 달의 \(monthPercent)%가 지났으니 여유 있습니다"
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
@@ -258,10 +383,6 @@ struct BudgetBullet: View {
                 .frame(maxHeight: .infinity)
             }
             .frame(height: 14)
-
-            Text(caption)
-                .font(.caption)
-                .foregroundStyle(level == .good ? Color.secondary : level.tint)
         }
     }
 }

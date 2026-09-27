@@ -41,13 +41,18 @@ struct MonoCard<Content: View, Footer: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if !label.isEmpty || !(tag ?? "").isEmpty {
             HStack(spacing: 8) {
-                Text(label)
-                    .font(.caption.weight(.bold))
-                    .tracking(0.5)
-                    .foregroundStyle(.secondary)
+                // 빈 제목이면 태그만(메인 요약 카드 — 화면 제목 "이번 달 지출"과 겹쳐서 뺐다)
+                if !label.isEmpty {
+                    Text(label)
+                        .font(.caption.weight(.bold))
+                        .tracking(0.5)
+                        .foregroundStyle(.secondary)
+                }
                 if let tag, !tag.isEmpty { MonoTag(text: tag) }
                 Spacer(minLength: 0)
+            }
             }
             content
             if Footer.self != EmptyView.self {
@@ -138,7 +143,7 @@ struct LiveDot: View {
     }
 }
 
-/// 주황 경고 상자(내보내기 오래됨·정기 확인 지연·불러오기 실패)
+/// 주황 경고 상자(내보내기 오래됨·불러오기 실패)
 struct WarningBox: View {
     let text: String
     var systemImage = "exclamationmark.triangle.fill"
@@ -167,7 +172,7 @@ struct TransactionRow: View {
 
     private var meta: String {
         let when = showDate ? "\(tx.shortDate) \(tx.time)" : tx.time
-        var parts = [tx.timeEstimated == true ? "\(when)(문자 받은 시각)" : when]
+        var parts = [when]
         let source = SourceName.display(tx.source)
         if !source.isEmpty { parts.append(source) }
         return parts.joined(separator: " · ")
@@ -201,12 +206,13 @@ struct TransactionRow: View {
     }
 }
 
-/// 목록 표시: [취소] 취소·환불, [문자] 뱅크샐러드 확인 전이라 결제 문자로만 잡힌 결제, [추정] 해외결제 환율 환산액
+/// 목록 표시: [돌려받음] 받은 돈에서 체크한 입금, [취소] 취소·환불, [문자] 뱅크샐러드 확인 전이라 결제 문자로만 잡힌 결제, [추정] 해외결제 환율 환산액
 struct TransactionTags: View {
     let tx: Transaction
 
     var body: some View {
-        if tx.isRefund { TagLabel(text: "취소", tint: .green) }
+        if tx.isReturned { TagLabel(text: "돌려받음", tint: .green) }
+        else if tx.isRefund { TagLabel(text: "취소", tint: .green) }
         if tx.isFromSms { TagLabel(text: "문자", tint: .accentColor) }
         if tx.isEstimated { TagLabel(text: "추정", tint: .orange) }
     }

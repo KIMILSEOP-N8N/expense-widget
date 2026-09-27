@@ -67,29 +67,6 @@ struct SettingsScreen: View {
                     Text("\(thisMonth)월 예산")
                 }
 
-                Section {
-                    if let sources = model.summary?.sourceStatus, !sources.isEmpty {
-                        ForEach(sources) { source in
-                            HStack(alignment: .firstTextBaseline) {
-                                Image(systemName: source.isOK ? "circle.fill" : "circle")
-                                    .font(.system(size: 8))
-                                    .foregroundStyle(source.isOK ? .green : .secondary)
-                                Text(source.name)
-                                Spacer()
-                                Text(sourceDetail(source))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .multilineTextAlignment(.trailing)
-                            }
-                        }
-                    } else {
-                        Text("서버 응답에 출처 정보가 없습니다.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                } header: {
-                    Text("데이터 출처")
-                }
 
             }
             .navigationTitle("설정")
@@ -133,30 +110,4 @@ struct SettingsScreen: View {
         }
     }
 
-    /// "41건 · 8/1~8/25 · 8/25 21:05 내보냄" / "반영 4건 · 받은 문자 7건"
-    private func sourceDetail(_ s: SourceStatus) -> String {
-        let md: (String) -> String = { ymd in
-            let p = ymd.split(separator: "-")
-            return p.count == 3 ? "\(Int(p[1]) ?? 0)/\(Int(p[2]) ?? 0)" : ymd
-        }
-        var text: String
-        switch s.name {
-        case "뱅크샐러드":
-            if s.status == "missing" {
-                text = "아직 내보낸 적 없음"
-            } else {
-                var parts = ["\(s.rows ?? 0)건"]
-                if let r = s.range { parts.append("\(md(r.start))~\(md(r.end))") }
-                if let d = KST.parse(s.exportedAt ?? model.summary?.exportedAt) { parts.append("\(KST.short(d)) 내보냄") }
-                text = parts.joined(separator: " · ")
-            }
-        case "문자":
-            text = "반영 \(s.rows ?? 0)건"
-            if let received = s.received { text += " · 받은 문자 \(received)건" }
-        default:
-            text = s.rows.map { "\($0)건" } ?? ""
-        }
-        if let error = s.error, !error.isEmpty { text += "\n\(error)" }
-        return text
-    }
 }

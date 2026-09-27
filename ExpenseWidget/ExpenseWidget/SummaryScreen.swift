@@ -112,17 +112,6 @@ struct HeroCard: View {
                 Text("원")
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(.secondary)
-                if let level = summary.paceLevel {
-                    Text(level.word)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(level.tint)
-                }
-            }
-            if let returned = summary.returnedTotal, returned > 0 {
-                Text("돌려받은 돈 −\(Won.plain(returned))원 반영")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.green)
-                    .padding(.top, -8)
             }
 
             if !summary.byDay.isEmpty {
@@ -259,14 +248,6 @@ struct CumulativeChart: View {
             .frame(height: 88)
             .sensoryFeedback(.selection, trigger: selectedDay)
 
-            HStack {
-                Text("1일")
-                Spacer()
-                Text("\(lastDay)일")
-            }
-            .font(.system(size: 9.5, design: .monospaced))
-            .foregroundStyle(.secondary)
-
             if let comparison {
                 (Text("── \(comparison.word)보다 ")
                  + Text("\(Won.plain(abs(comparison.diff)))원 \(comparison.diff <= 0 ? "적게" : "많이")")
@@ -345,14 +326,13 @@ struct StatCell: View {
     }
 }
 
-/// 예산 막대 — 채움 = 예산을 쓴 비율, 세로 표시 = 이번 달이 지난 비율(표시보다 채움이 짧으면 여유).
+/// 예산 막대 — 채움 = 예산을 쓴 비율(넘으면 빨강). 2026-09-27에 "달이 지난 비율" 표시는 뺐다(초과 판단은 이달 예상 기준).
 /// amicro Mono Charts의 Bullet Target 참고.
 struct BudgetBullet: View {
     let summary: Summary
 
     private var level: PaceLevel { summary.paceLevel ?? .good }
     private var usedPercent: Int { Int((summary.budgetUsedRatio * 100).rounded()) }
-    private var monthPercent: Int { Int((summary.monthProgress * 100).rounded()) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -360,7 +340,6 @@ struct BudgetBullet: View {
                 Text("예산 \(Won.plain(summary.budget))원")
                 Spacer()
                 Text("\(usedPercent)%").foregroundStyle(.primary)
-                Text("/ 달 \(monthPercent)%").foregroundStyle(.tertiary)
             }
             .font(.caption)
             .monospacedDigit()
@@ -375,10 +354,6 @@ struct BudgetBullet: View {
                     Capsule()
                         .fill(level == .critical ? Color.red : Color.primary.opacity(0.85))
                         .frame(width: max(6, width * min(summary.budgetUsedRatio, 1)), height: 8)
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(level.tint)
-                        .frame(width: 4, height: 14)
-                        .offset(x: min(max(0, width * summary.monthProgress - 2), width - 4))
                 }
                 .frame(maxHeight: .infinity)
             }

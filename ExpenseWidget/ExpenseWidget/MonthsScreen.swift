@@ -39,11 +39,6 @@ struct MonthsScreen: View {
                     if !months.isEmpty {
                         bars.stage(padding: 12)
                     }
-                    if fullMonths.isEmpty {
-                        Text("뱅크샐러드에서 1년치를 내보내고 불러오면 지난 달이 채워져요.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
                     VStack(spacing: 0) {
                         let newestFirst = Array(months.reversed())
                         ForEach(Array(newestFirst.enumerated()), id: \.element.id) { index, month in

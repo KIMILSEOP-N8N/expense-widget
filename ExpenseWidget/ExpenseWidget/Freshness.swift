@@ -23,11 +23,6 @@ struct FreshnessFooter: View {
     var onImport: (() -> Void)?
 
     private var exportDate: Date? { KST.parse(summary.exportedAt) }
-    private var updated: String { Freshness.shortKst(summary.updatedAtKst) }
-
-    private var exportLine: String {
-        exportDate.map { "\(KST.short($0)) 내보냄" } ?? "뱅크샐러드 내보낸 적 없음"
-    }
 
     private var warnings: [String] {
         var list: [String] = []
@@ -51,10 +46,6 @@ struct FreshnessFooter: View {
             ForEach(warnings, id: \.self) { WarningBox(text: $0) }
             Divider().padding(.vertical, 2)
             HStack(spacing: 6) {
-                LiveDot(ok: warnings.isEmpty)
-                Text("\(updated) 갱신")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.secondary)
                 Spacer()
                 if let onImport {
                     Button(action: onImport) {
@@ -83,9 +74,6 @@ struct FreshnessFooter: View {
                     .foregroundStyle(noticeColor)
                     .transition(.opacity)
             }
-            Text(exportLine)
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
 }

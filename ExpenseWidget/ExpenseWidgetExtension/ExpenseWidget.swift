@@ -231,7 +231,6 @@ struct MediumView: View {
                     .foregroundStyle(.secondary)
                     .padding(.top, 2)
 
-                StaleLine(summary: summary)
                     .padding(.top, 2)
 
                 Spacer(minLength: 6)
@@ -295,7 +294,6 @@ struct LargeView: View {
                     .foregroundStyle(.secondary)
             }
 
-            StaleLine(summary: summary)
 
             if summary.budget > 0 {
                 BudgetBar(summary: summary)
@@ -369,25 +367,6 @@ struct HeaderLabel: View {
     }
 }
 
-/// 뱅크샐러드 내보내기가 7일 넘었을 때 한 줄 — ⚠가 무슨 뜻인지 위젯에서도 바로 알게
-struct StaleLine: View {
-    let summary: Summary
-
-    var body: some View {
-        if summary.stale == true {
-            Group {
-                if let exported = KST.parse(summary.exportedAt) {
-                    Text("⚠ 뱅크샐러드 내보내기 \(KST.daysAgo(exported))일 전")
-                } else {
-                    Text("⚠ 뱅크샐러드 내보내기 기록 없음")
-                }
-            }
-            .font(.system(size: 9, weight: .medium))
-            .foregroundStyle(.orange)
-            .lineLimit(1)
-        }
-    }
-}
 
 // BudgetBar 와 color(for:) 는 앱에서도 쓰므로 Shared/SharedViews.swift 에 있습니다.
 

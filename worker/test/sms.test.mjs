@@ -330,3 +330,9 @@ test('점검: 수집함에선 읽혔는데 기록에 없는 문자, 가게 이�
   const odd = checkHealth({ smsRecords: [{ date: '2026-11-23', time: '12:19', amount: 4900, merchant: '김*섭', kind: 'card' }] }, inbox, now);
   assert.deepEqual(odd.issues, ['가게 이름을 못 읽은 문자 1건']);
 });
+
+test('수집함 다시 읽기: 해외결제 문자도 가게 이름을 돌려준다(환율 없이, estimated + 외화 금액으로 맞춤)', () => {
+  const inbox = [{ id: 'f', receivedAt: '2026-11-24T12:31:00Z', text: '[Web발신]\n현대 네이버 해외승인\n김*섭\n11/24 21:31\nUSD 18.55\nRAILWAY', result: 'parsed' }];
+  const { parsed } = recoverFromInbox(inbox);
+  assert.deepEqual(parsed.map((p) => [p.date, p.time, p.merchant, p.estimated, p.foreignAmount]), [['2026-11-24', '21:31', 'RAILWAY', true, 18.55]]);
+});

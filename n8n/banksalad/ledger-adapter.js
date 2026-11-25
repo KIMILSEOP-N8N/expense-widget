@@ -39,7 +39,9 @@ for (const b of recovered.cardBills) if (b.date >= smsKeepFrom && !ledger.cardBi
 // 가게 이름 대신 카드 주인 이름("김*섭")으로 저장된 카드 문자 — 원문을 다시 읽은 가게 이름으로 바꾼다
 for (const s of ledger.smsRecords) {
   if (s.kind !== 'card' || !isMaskedName(s.merchant)) continue;
-  const fix = recovered.parsed.find((p) => p.date === s.date && p.time === s.time && p.amount === s.amount && !isMaskedName(p.merchant));
+  // 해외결제(estimated)는 원화 금액이 환율 따라 달라서 외화 금액으로 맞춘다
+  const fix = recovered.parsed.find((p) => p.date === s.date && p.time === s.time && !isMaskedName(p.merchant)
+    && (p.estimated ? s.estimated && p.foreignAmount === s.foreignAmount : p.amount === s.amount));
   if (fix) s.merchant = fix.merchant;
 }
 for (const r of recovered.records) {

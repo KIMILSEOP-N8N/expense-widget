@@ -297,7 +297,10 @@ export function recoverFromInbox(inbox = []) {
   const parsed = [];
   for (const m of inbox) {
     if (!m || typeof m.text !== 'string' || !m.receivedAt) continue;
-    const r = parseSms(m.text.replace('[테스트]', ''), { receivedAt: new Date(m.receivedAt) });
+    const text = m.text.replace('[테스트]', '');
+    let r = parseSms(text, { receivedAt: new Date(m.receivedAt) });
+    // 해외결제는 환율이 있어야 레코드가 나온다 — 가게 이름만 필요해서 아무 환율(1)로 읽는다(금액은 쓰지 않음, estimated)
+    if (r.kind === 'needsFx') r = parseSms(text, { receivedAt: new Date(m.receivedAt), fxRates: { [r.currency]: 1 } });
     if (r.kind === 'cardBill') cardBills.push({ ...r.record, id: m.id });
     else if (r.kind === 'record' && r.record.kind === 'card' && /^(ignored: AI|pending-ai)/.test(String(m.result))) records.push({ ...r.record, id: m.id });
     else if (r.kind === 'record' && r.record.kind === 'card' && /^parsed/.test(String(m.result))) parsed.push(r.record);

@@ -177,12 +177,30 @@ extension EnvironmentValues {
     }
 }
 
+/// 「카테고리 바꾸기」 — 고를 수 있는 목록과 동작(category가 nil이면 원래 카테고리로)
+struct CategoryAction {
+    let options: [String]
+    let apply: (Transaction, String?) -> Void
+}
+
+struct CategoryActionKey: EnvironmentKey {
+    static let defaultValue: CategoryAction? = nil
+}
+
+extension EnvironmentValues {
+    var categoryAction: CategoryAction? {
+        get { self[CategoryActionKey.self] }
+        set { self[CategoryActionKey.self] = newValue }
+    }
+}
+
 /// 최근 내역·캘린더 날짜 상세·카테고리 펼침이 같이 쓰는 한 줄.
 /// 길게 누르면 「지출에서 빼기」 — 내 다른 계좌로 옮긴 돈처럼 지출이 아닌 결제를 직접 뺀다(2026-11-25 사용자 요청).
 struct TransactionRow: View {
     let tx: Transaction
     var showDate = true
     @Environment(\.excludeAction) private var excludeAction
+    @Environment(\.categoryAction) private var categoryAction
 
     private var meta: String {
         let when = showDate ? "\(tx.shortDate) \(tx.time)" : tx.time
@@ -219,6 +237,24 @@ struct TransactionRow: View {
         .padding(.vertical, 7)
         .contentShape(Rectangle())
         .contextMenu {
+            // 카테고리 바꾸기 — 가게 이름으로 기억해 같은 가게는 지난 달·앞으로도 그 카테고리로
+            if let categoryAction, !tx.isReturned {
+                Menu {
+                    ForEach(categoryAction.options, id: \.self) { name in
+                        Button {
+                            categoryAction.apply(tx, name)
+                        } label: {
+                            if name == tx.category { Label(name, systemImage: "checkmark") } else { Text(name) }
+                        }
+                    }
+                    if tx.categoryByUser == true {
+                        Divider()
+                        Button("원래 카테고리로") { categoryAction.apply(tx, nil) }
+                    }
+                } label: {
+                    Label("카테고리 바꾸기 · \(tx.category ?? "기타")", systemImage: "tag")
+                }
+            }
             // 돌려받은 돈 줄은 받은 돈 화면에서 체크를 풀어야 한다
             if let excludeAction, !tx.isReturned {
                 Button(role: .destructive) {

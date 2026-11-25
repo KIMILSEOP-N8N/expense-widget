@@ -229,3 +229,30 @@ test('summarizeLedger: 원장의 지출에서 빼기 표시가 요약에 반영�
   assert.equal(s.total, 50000);
   assert.equal(s.excluded.length, 1);
 });
+
+// ── 카테고리 바꾸기(2026-11-26) ──
+test('카테고리 바꾸기: 가게 이름이 같은 결제는 사용자가 정한 카테고리로(표시 categoryByUser), 다른 가게는 그대로', () => {
+  const s = buildSummary([spend({ merchant: '헨지스에너지', category: '자동차' }), spend({ merchant: '헨지스 에너지!', amount: 1000, time: '20:00' }), spend()], {
+    now, categoryRules: [{ merchant: '헨지스에너지', category: '주유' }],
+  });
+  assert.deepEqual(s.transactions.map((t) => [t.merchant, t.category, !!t.categoryByUser]),
+    [['헨지스 에너지!', '주유', true], ['헨지스에너지', '주유', true], ['고깃집', '식비', false]]);
+  assert.deepEqual(s.byCategory.map((c) => [c.name, c.amount]), [['주유', 51000], ['식비', 50000]]);
+  assert.ok(s.categoryOptions.includes('주유') && s.categoryOptions.includes('기타') && !s.categoryOptions.includes('간편결제'));
+});
+
+test('applyMark: 카테고리 바꾸기·다시 바꾸기·원래대로, 목록에 없는 카테고리는 거절', () => {
+  const ledger = {};
+  assert.deepEqual(applyMark(ledger, { type: 'category', merchant: '헨지스에너지', category: '주유', on: true }, now), { ok: true });
+  applyMark(ledger, { type: 'category', merchant: '헨지스 에너지', category: '자동차', on: true }, now);
+  assert.deepEqual(ledger.categoryRules.map((r) => [r.merchant, r.category]), [['헨지스에너지', '자동차']]);
+  assert.match(applyMark(ledger, { type: 'category', merchant: 'x', category: '없는카테고리', on: true }, now).error, /고를 수 없는/);
+  applyMark(ledger, { type: 'category', merchant: '헨지스에너지', on: false }, now);
+  assert.equal(ledger.categoryRules.length, 0);
+});
+
+test('summarizeLedger: 원장의 카테고리 규칙이 지난 달 요약에도 반영된다', () => {
+  const ledger = { records: [spend({ date: '2026-08-10', merchant: '아무가게', category: '기타' })], categoryRules: [{ merchant: '아무가게', category: '생활' }], coverageStart: '2026-08-01' };
+  const s = summarizeLedger(ledger, { now, month: '2026-08' });
+  assert.equal(s.transactions[0].category, '생활');
+});

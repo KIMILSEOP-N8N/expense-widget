@@ -76,6 +76,8 @@ nonisolated struct Summary: Codable, Equatable {
     /// 최근 내역 맨 아래 「지출에서 뺀 내역」에 접어서 보여주고 거기서 되돌린다. 옛 서버 응답엔 없어서 nil.
     var excluded: [Transaction]?
     var excludedTotal: Int?
+    /// 「카테고리 바꾸기」에서 고를 수 있는 카테고리(서버 categories.js CATEGORY_OPTIONS). 옛 서버엔 없어서 nil이면 메뉴를 숨긴다.
+    var categoryOptions: [String]?
 
     /// 서버가 붙여주지 않는 필드가 생겨도 앱이 죽지 않도록 기본값을 둡니다.
     init(from decoder: Decoder) throws {
@@ -118,6 +120,7 @@ nonisolated struct Summary: Codable, Equatable {
         let rawExcluded = try? c.decodeIfPresent([Lossy<Transaction>].self, forKey: .excluded)
         excluded = rawExcluded.flatMap { $0 }.map { Transaction.numbered($0) }
         excludedTotal = try? c.decodeIfPresent(Int.self, forKey: .excludedTotal)
+        categoryOptions = try? c.decodeIfPresent([String].self, forKey: .categoryOptions)
     }
 
     /// 위젯에 ⚠를 띄워야 하는 데이터 상태 — 뱅크샐러드 내보내기가 오래됐거나(stale) 일부 출처를 못 읽음.
@@ -171,6 +174,7 @@ nonisolated struct Summary: Codable, Equatable {
         pastMonth = nil
         excluded = nil
         excludedTotal = nil
+        categoryOptions = nil
     }
 
     /// 이번 달 몇 번째 날인지 (예산 페이스 계산용)
@@ -246,13 +250,15 @@ nonisolated struct Transaction: Codable, Equatable, Identifiable {
     var foreignCurrency: String? = nil
     var foreignAmount: Double? = nil
     var fxRate: Double? = nil
+    /// true면 사용자가 「카테고리 바꾸기」로 정한 카테고리(가게 이름으로 기억) — 메뉴에 「원래 카테고리로」가 뜬다
+    var categoryByUser: Bool? = nil
     /// 목록 안 순번 — 같은 날짜·시각·금액·가맹점 건이 두 번 와도(날짜 없는 문자 중복 등) 목록이 안 꼬이게.
     /// JSON에는 없고 읽을 때 붙인다.
     var seq: Int = 0
 
     private enum CodingKeys: String, CodingKey {
         case date, time, amount, merchant, source, kind, category, installment, origin, estimated, timeEstimated
-        case foreignCurrency, foreignAmount, fxRate
+        case foreignCurrency, foreignAmount, fxRate, categoryByUser
     }
 
     init(date: String, time: String, amount: Int, merchant: String, source: String, kind: String,
@@ -282,6 +288,7 @@ nonisolated struct Transaction: Codable, Equatable, Identifiable {
         foreignCurrency = try? c.decodeIfPresent(String.self, forKey: .foreignCurrency)
         foreignAmount = try? c.decodeIfPresent(Double.self, forKey: .foreignAmount)
         fxRate = try? c.decodeIfPresent(Double.self, forKey: .fxRate)
+        categoryByUser = try? c.decodeIfPresent(Bool.self, forKey: .categoryByUser)
     }
 
     /// 읽은 순서대로 순번을 붙인다(깨진 건은 빼고)

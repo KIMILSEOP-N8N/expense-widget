@@ -130,6 +130,15 @@ final class ExpenseViewModel: ObservableObject {
         }
     }
 
+    /// 카테고리 바꾸기(nil = 원래 카테고리로) — 실패하면 화면 위 오류 줄로
+    func setCategory(_ tx: Transaction, to category: String?) async {
+        do {
+            try await saveMark { try await APIClient.shared.setCategory(merchant: tx.merchant, category: category) }
+        } catch {
+            errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
+        }
+    }
+
     /// 지출에서 빼기/되돌리기 — 실패하면 화면 위 오류 줄로 알린다(메뉴에서 바로 부르므로 던지지 않는다)
     func setExcluded(_ tx: Transaction, on: Bool) async {
         do {
@@ -217,8 +226,10 @@ struct ContentView: View {
                         }
                     }
                     .environment(\.excludeAction, excludeAction)
+                    .environment(\.categoryAction, categoryAction)
                 }
                 .environment(\.excludeAction, excludeAction)
+                .environment(\.categoryAction, categoryAction)
                 .task {
                     if SharedStore.shared.isConfigured { await model.load() }
                     #if DEBUG
@@ -265,6 +276,12 @@ struct ContentView: View {
     /// 거래 한 줄을 길게 눌러 「지출에서 빼기」·뺀 내역의 「되돌리기」
     private var excludeAction: (Transaction, Bool) -> Void {
         { tx, on in Task { await model.setExcluded(tx, on: on) } }
+    }
+
+    /// 거래 한 줄 길게 누르기 → 「카테고리 바꾸기」. 서버가 고를 수 있는 목록을 안 주면(옛 서버) 메뉴를 숨긴다
+    private var categoryAction: CategoryAction? {
+        guard let options = model.summary?.categoryOptions, !options.isEmpty else { return nil }
+        return CategoryAction(options: options) { tx, category in Task { await model.setCategory(tx, to: category) } }
     }
 
     private func open(_ which: Sheet) {

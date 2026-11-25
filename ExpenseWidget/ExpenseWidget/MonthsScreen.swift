@@ -25,6 +25,10 @@ struct MonthsScreen: View {
     var body: some View {
         NavigationStack {
             ScrollView {
+                VStack(spacing: 16) {
+                if yearMonths.count > 0 {
+                    yearCard
+                }
                 MonoCard(label: "월별 지출", tag: months.isEmpty ? nil : "최근 \(months.count)개월") {
                     if average > 0 {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -47,6 +51,7 @@ struct MonthsScreen: View {
                         }
                     }
                 }
+                }
                 .padding(16)
             }
             .background(AppColor.background)
@@ -58,6 +63,43 @@ struct MonthsScreen: View {
                 }
             }
             .sensoryFeedback(.selection, trigger: tapped)
+        }
+    }
+
+    // MARK: 올해 합계 (2026-11-26 사용자: "이번 년도 총 지출 얼마임?")
+
+    /// 올해(이번 달이 속한 해) 1월부터 보관 중인 달 — 이번 달은 진행 중
+    private var yearMonths: [MonthTotal] { months.filter { $0.year == thisYear } }
+    private var yearTotal: Int { yearMonths.reduce(0) { $0 + $1.total } }
+    private var yearFull: [MonthTotal] { yearMonths.filter { !$0.isPartial } }
+    /// 1월부터 다 있어야 "올해 합계"라고 부른다(보관 기간 때문에 앞 달이 빠졌으면 "N월부터")
+    private var yearLabel: String {
+        guard let first = yearMonths.first else { return "" }
+        let last = yearMonths.last?.monthNumber ?? first.monthNumber
+        return first.monthNumber == 1 ? "1–\(last)월" : "\(first.monthNumber)–\(last)월"
+    }
+
+    private var yearCard: some View {
+        let most = yearFull.max { $0.total < $1.total }
+        let least = yearFull.min { $0.total < $1.total }
+        let avg = yearFull.isEmpty ? 0 : yearFull.reduce(0) { $0 + $1.total } / yearFull.count
+        return MonoCard(label: "\(thisYear)년 지출", tag: yearLabel) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(Won.plain(yearTotal))
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                Text("원")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 0) {
+                StatCell(label: "월평균", value: avg > 0 ? Won.compact(avg) : "-")
+                Divider().frame(height: 30)
+                StatCell(label: most.map { "많이 · \($0.monthNumber)월" } ?? "많이", value: most.map { Won.compact($0.total) } ?? "-")
+                Divider().frame(height: 30)
+                StatCell(label: least.map { "적게 · \($0.monthNumber)월" } ?? "적게", value: least.map { Won.compact($0.total) } ?? "-")
+            }
         }
     }
 

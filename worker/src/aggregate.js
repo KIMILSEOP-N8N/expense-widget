@@ -5,7 +5,7 @@
  * 한국 표준시는 서머타임이 없어서 UTC+9 고정으로 계산해도 안전합니다.
  */
 
-import { categorize, FIXED_EXPENSES } from './categories.js';
+import { categorize, FIXED_EXPENSES, CATEGORY_OPTIONS } from './categories.js';
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
@@ -175,7 +175,7 @@ export function budgetConfigFromApp(input, now = new Date()) {
 
 /**
  * @param {Array} records normalize.js가 만든 레코드 배열
- * @param {object} opts { now, budget, recentLimit, deposits, returnedMarks, fixedRules, excludedMarks }
+ * @param {object} opts { now, budget, recentLimit, deposits, returnedMarks, fixedRules, excludedMarks, categoryRules }
  *   deposits: 들어온 돈 목록(merge.js mergeDeposits), returnedMarks: 「받은 돈」에서 체크한 표시,
  *   fixedRules: 사용자가 추가한 고정비 규칙({merchant, amount}) — 셋 다 원장(marks.js)에 저장된다.
  */
@@ -190,13 +190,16 @@ export function buildSummary(records, opts = {}) {
   const inRange = records.filter((r) => r.date >= range.startYmd && r.date <= range.endYmd);
 
   // 중복 제거: 같은 날짜+시각+금액+가맹점이면 한 건으로 봅니다
+  // 「카테고리 바꾸기」로 사용자가 정한 카테고리 — 가게 이름이 같으면(merchantKey) 규칙·뱅크샐러드 분류보다 먼저
+  const userCategory = new Map((opts.categoryRules ?? []).map((r) => [merchantKey(r.merchant), r.category]));
   const seen = new Set();
   const deduped = [];
   for (const r of inRange) {
     const key = `${r.date}|${r.time}|${r.amount}|${r.merchant}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    deduped.push({ ...r, category: r.category ?? categorize(r.merchant) });
+    const mine = userCategory.get(merchantKey(r.merchant));
+    deduped.push(mine ? { ...r, category: mine, categoryByUser: true } : { ...r, category: r.category ?? categorize(r.merchant) });
   }
   // 「지출에서 빼기」로 사용자가 뺀 결제 — 합계·카테고리·캘린더·고정비 어디에도 안 세고, 앱이 되돌릴 수 있게 따로 목록으로
   const excludedSet = matchExcluded(deduped, opts.excludedMarks);
@@ -364,5 +367,6 @@ export function buildSummary(records, opts = {}) {
     returnedTotal,
     excluded,
     excludedTotal,
+    categoryOptions: CATEGORY_OPTIONS,
   };
 }

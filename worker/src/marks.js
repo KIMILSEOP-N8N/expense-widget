@@ -10,16 +10,21 @@
  *   지출이 아닌 결제(내 다른 계좌로 옮긴 돈, 빌려준 돈 등)를 사용자가 직접 뺀다(aggregate.js matchExcluded).
  *   2026-11-25 사용자: "애매한 건들이 있어서 지출 내역에서 지출로 안 잡을 수 있도록 수동으로 뺄 수 있는 기능".
  *
+ * - 카테고리 바꾸기: {"type":"category","merchant":"헨지스에너지","category":"주유","on":true|false}
+ *   가게 이름(merchantKey가 같은 결제)으로 기억해 이번 달·지난 달·앞으로 모두 그 카테고리로(aggregate.js).
+ *   2026-11-26 사용자: "카테고리 직접 바꾸기".
+ *
  * 저장 위치: ledger.returnedMarks [{date, amount, merchant, markedAt}], ledger.fixedRules [{merchant, amount, addedAt}],
  *           ledger.excludedMarks [{date, time, amount, merchant, markedAt}]
  */
 
 import { merchantKey } from './aggregate.js';
-import { FIXED_EXPENSES } from './categories.js';
+import { FIXED_EXPENSES, CATEGORY_OPTIONS } from './categories.js';
 
 const MARK_KEEP_DAYS = 400; // 원장과 같은 기간만 기억한다(merge.js LEDGER_KEEP_DAYS — 지난 달 요약에도 돌려받은 돈이 남게)
 export const FIXED_RULES_MAX = 30;
 export const EXCLUDED_MARKS_MAX = 500;
+export const CATEGORY_RULES_MAX = 300;
 
 const isYmd = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
 const isAmount = (v) => Number.isInteger(v) && v > 0 && v <= 100000000;
@@ -104,5 +109,25 @@ export function applyMark(ledger, body, now = new Date()) {
     return { ok: true };
   }
 
-  return { error: 'type은 returned, fixed, excluded 중 하나여야 합니다' };
+  if (body.type === 'category') {
+    const merchant = cleanMerchant(body.merchant);
+    const key = merchantKey(merchant);
+    if (!key) return { error: '가게 이름이 비어 있습니다' };
+    const rules = ledger.categoryRules || [];
+    const idx = rules.findIndex((r) => merchantKey(r.merchant) === key);
+    if (!body.on) {
+      if (idx >= 0) rules.splice(idx, 1);
+      ledger.categoryRules = rules;
+      return { ok: true };
+    }
+    const category = typeof body.category === 'string' ? body.category.normalize('NFKC').trim() : '';
+    if (!CATEGORY_OPTIONS.includes(category)) return { error: '고를 수 없는 카테고리예요' };
+    if (idx >= 0) rules[idx] = { ...rules[idx], category, addedAt: now.toISOString() };
+    else if (rules.length >= CATEGORY_RULES_MAX) return { error: `카테고리 바꾸기는 ${CATEGORY_RULES_MAX}곳까지예요` };
+    else rules.push({ merchant, category, addedAt: now.toISOString() });
+    ledger.categoryRules = rules;
+    return { ok: true };
+  }
+
+  return { error: 'type은 returned, fixed, excluded, category 중 하나여야 합니다' };
 }

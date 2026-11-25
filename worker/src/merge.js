@@ -192,7 +192,7 @@ export function summarizeLedger(ledger, { budget = 0, now = new Date(), month = 
   const cur = monthKey(now);
   const months = coveredMonths(ledger, now);
   const past = month && month !== cur;
-  const base = { deposits, returnedMarks: ledger.returnedMarks || [], fixedRules: ledger.fixedRules || [], excludedMarks: ledger.excludedMarks || [] };
+  const base = { deposits, returnedMarks: ledger.returnedMarks || [], fixedRules: ledger.fixedRules || [], excludedMarks: ledger.excludedMarks || [], categoryRules: ledger.categoryRules || [] };
   const cache = new Map();
   const monthSummary = (m) => {
     if (!cache.has(m)) {

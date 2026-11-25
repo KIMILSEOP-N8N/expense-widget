@@ -91,6 +91,13 @@ struct APIClient {
         return try await postMark(["type": "excluded", "tx": item, "on": on])
     }
 
+    /// 카테고리 바꾸기/원래대로(category가 nil) — 가게 이름으로 기억해 지난 달·앞으로도 그 카테고리로.
+    func setCategory(merchant: String, category: String?) async throws -> Summary {
+        var body: [String: Any] = ["type": "category", "merchant": merchant, "on": category != nil]
+        if let category { body["category"] = category }
+        return try await postMark(body)
+    }
+
     private func postMark(_ body: [String: Any]) async throws -> Summary {
         let url = try summaryURL().deletingLastPathComponent().appendingPathComponent(Config.marksWebhookPath)
         var req = URLRequest(url: url)

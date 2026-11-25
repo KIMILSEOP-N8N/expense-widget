@@ -36,6 +36,12 @@ const recovered = recoverFromInbox(sd.smsInbox || []);
 const sameMoney = (a, b) => a.date === b.date && a.amount === b.amount;
 ledger.cardBills = (ledger.cardBills || []).filter((r) => r.date >= smsKeepFrom);
 for (const b of recovered.cardBills) if (b.date >= smsKeepFrom && !ledger.cardBills.some((x) => sameMoney(x, b))) ledger.cardBills.push({ date: b.date, amount: b.amount, source: b.source });
+// 가게 이름 대신 카드 주인 이름("김*섭")으로 저장된 카드 문자 — 원문을 다시 읽은 가게 이름으로 바꾼다
+for (const s of ledger.smsRecords) {
+  if (s.kind !== 'card' || !isMaskedName(s.merchant)) continue;
+  const fix = recovered.parsed.find((p) => p.date === s.date && p.time === s.time && p.amount === s.amount && !isMaskedName(p.merchant));
+  if (fix) s.merchant = fix.merchant;
+}
 for (const r of recovered.records) {
   if (r.date < smsKeepFrom || ledger.smsRecords.some((x) => sameMoney(x, r))) continue;
   const { id, ...rec } = r;

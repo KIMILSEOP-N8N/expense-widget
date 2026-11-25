@@ -312,3 +312,9 @@ test('수집함 다시 읽기: 카드대금 안내와 AI가 버린 한 줄 취�
   assert.deepEqual(r.cardBills.map((b) => [b.date, b.amount]), [['2026-11-24', 550325]]);
   assert.deepEqual(r.records.map((x) => [x.id, x.amount]), [['b', -44700]]);
 });
+
+test('수집함 다시 읽기: 이미 읽은 카드 문자도 돌려줘서, "김*섭"으로 저장된 가게 이름을 원문으로 바로잡을 수 있다', () => {
+  const inbox = [{ id: 'd', receivedAt: '2026-11-23T03:19:00Z', text: '[Web발신]\n현대 네이버 승인\n김*섭\n4,900원 일시불\n11/23 12:19\n배스킨라빈스', result: 'parsed' }];
+  const { parsed } = recoverFromInbox(inbox);
+  assert.deepEqual(parsed.map((p) => [p.date, p.time, p.amount, p.merchant]), [['2026-11-23', '12:19', 4900, '배스킨라빈스']]);
+});

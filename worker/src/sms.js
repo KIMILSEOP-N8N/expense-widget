@@ -127,7 +127,7 @@ function parseCard(lines, joined, when, timeEstimated, fxRates, received) {
 
   const header = (l) => /(승인|취소)/.test(l) || /^\[.*\]/.test(l) || /(현대카드|국민카드|KB카드)/.test(l);
   // 가린 카드 주인 이름 줄("김*섭"). 2026-09-25부터 오는 '현대 네이버 승인' 양식은 '님' 없이 와서 가게 이름으로 잘못 읽혔다
-  const maskedName = (l) => /^[가-힣A-Za-z]{1,4}\*+[가-힣A-Za-z]{0,4}(님)?$/.test(l);
+  const maskedName = isMaskedName;
   const merchant = lines.find((l) =>
     l !== amountLine && !header(l) && !/님$/.test(l) && !maskedName(l) && !DATE_TIME.test(l) && !SUMMARY_LINE.test(l)
     && !AMOUNT_WON.test(l) && !/^\d{4}$/.test(l) && !/^[A-Z]{3}\s*[\d.,]+$/.test(l)) || '가맹점 미상';
@@ -285,16 +285,22 @@ export function applyAiResult(raw, ai, { receivedAt = new Date(), bankExcludes =
  * 문자 수집함(staticData.smsInbox, 원문 최근 200개)에서 규칙이 바뀌어 이제는 읽히는 것을 다시 찾는다 — 불러오기 때마다 돈다.
  * - 카드대금 안내(이전엔 AI가 "결제 아님"으로 버림) → cardBills
  * - AI가 버렸던 카드 문자 중 이제 규칙으로 읽히는 것(한 줄 취소 양식 등) → records(카드만 — 계좌 쪽은 개인 설정이 필요해서 건드리지 않음)
+ * - 이미 읽은 카드 문자(parsed) → parsed(가게 이름 바로잡기용 — 2026-09-25~11-24 현대카드 새 양식에서 이름 줄 "김*섭"을
+ *   가게로 잘못 저장한 것을 원문으로 다시 읽어 고친다. 부르는 쪽이 같은 날짜·시각·금액인 저장분의 merchant만 바꾼다)
  * 이미 원장에 있는지는 부르는 쪽이 금액·날짜로 확인한다.
  */
+export const isMaskedName = (s) => /^[가-힣A-Za-z]{1,4}\*+[가-힣A-Za-z]{0,4}(님)?$/.test(String(s ?? '').trim());
+
 export function recoverFromInbox(inbox = []) {
   const cardBills = [];
   const records = [];
+  const parsed = [];
   for (const m of inbox) {
     if (!m || typeof m.text !== 'string' || !m.receivedAt) continue;
     const r = parseSms(m.text.replace('[테스트]', ''), { receivedAt: new Date(m.receivedAt) });
     if (r.kind === 'cardBill') cardBills.push({ ...r.record, id: m.id });
     else if (r.kind === 'record' && r.record.kind === 'card' && /^(ignored: AI|pending-ai)/.test(String(m.result))) records.push({ ...r.record, id: m.id });
+    else if (r.kind === 'record' && r.record.kind === 'card' && /^parsed/.test(String(m.result))) parsed.push(r.record);
   }
-  return { cardBills, records };
+  return { cardBills, records, parsed };
 }

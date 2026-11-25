@@ -38,7 +38,7 @@ function smsContext(helpers, dryRun) {
     return again;
   }
 
-  const label = (r) => (r.kind === 'record' ? (r.record.aiParsed ? 'parsed-ai' : 'parsed') : r.kind === 'deposit' ? 'deposit' : `ignored: ${r.reason}`);
+  const label = (r) => (r.kind === 'record' ? (r.record.aiParsed ? 'parsed-ai' : 'parsed') : r.kind === 'deposit' ? 'deposit' : r.kind === 'cardBill' ? 'card-bill' : `ignored: ${r.reason}`);
 
   function logInbox(entry) {
     if (dryRun) return;
@@ -65,6 +65,17 @@ function smsContext(helpers, dryRun) {
         ? summarizeLedger({ ...ledger, smsRecords: [...(ledger.smsRecords || []), result.record] }, { budget }).total
         : null;
       return { status: 200, body: { ok: true, dryRun: true, result, totalIfSaved } };
+    }
+    if (result.kind === 'cardBill') {
+      // 카드대금 안내 — 지출이 아니라, 같은 금액의 계좌 출금 문자를 카드대금으로 알아보는 데 쓴다(merge.js)
+      const b = result.record;
+      const keepFrom = new Date(Date.now() - 70 * 86400000).toISOString().slice(0, 10);
+      const bills = (ledger.cardBills || []).filter((x) => x.date >= keepFrom);
+      if (!bills.some((x) => x.date === b.date && x.amount === b.amount)) bills.push(b);
+      ledger.cardBills = bills;
+      sd.ledger = ledger;
+      sd.cachedSummary = summarizeLedger(ledger, { budget });
+      return { status: 200, body: { ok: true, parsed: true, cardBill: true, amount: b.amount } };
     }
     if (result.kind === 'deposit') {
       // 입금은 지출이 아니라 「받은 돈」 목록으로 — 체크(표시 저장)해야 지출에서 빠진다

@@ -114,6 +114,9 @@ function depositOf(row, type, merchant, payment) {
 export function normalizeBanksaladRows(rows) {
   const records = [];
   const deposits = [];
+  // 지출로 세지 않은 출금 이체(카드대금·내 계좌끼리·다른 계좌로 보낸 돈) — 같은 돈의 계좌 출금 문자를 지출에서 거르는 데 쓴다(merge.js).
+  // 2026-11-20: 뱅크샐러드엔 '이체 500,000원'인데 문자 "출금 500,000"이 지출로 남았다.
+  const transfersOut = [];
   const skipped = { transfer: 0, excluded: 0, charge: 0, foreignCurrency: 0, invalid: 0 };
   for (const row of rows) {
     const type = clean(row['타입']);
@@ -124,6 +127,11 @@ export function normalizeBanksaladRows(rows) {
       // 월세·관리비 — 아래 지출 처리로 이어진다
     } else if (type !== '지출') {
       skipped.transfer++;
+      const out = -Number(row['금액']);
+      const outDate = excelDate(row['날짜']);
+      if (type === '이체' && currency === 'KRW' && out > 0 && outDate) {
+        transfersOut.push({ date: outDate, time: excelTime(row['시간']), amount: out, merchant, reason: clean(row['대분류']) || '이체' });
+      }
       const dep = currency === 'KRW' ? depositOf(row, type, merchant, payment) : null;
       if (dep) deposits.push(dep);
       continue;
@@ -157,7 +165,7 @@ export function normalizeBanksaladRows(rows) {
       category,
     });
   }
-  return { records, deposits, skipped };
+  return { records, deposits, transfersOut, skipped };
 }
 
 /** "김일섭님_2026-09-01~2026-09-24.zip" → { start, end } (없으면 null) */

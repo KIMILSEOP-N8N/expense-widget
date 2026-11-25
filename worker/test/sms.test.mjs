@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSms } from '../src/sms.js';
+import { parseSms, recoverFromInbox } from '../src/sms.js';
 import { mergeLedger, summarizeLedger, coverageOf, addCoverage } from '../src/merge.js';
+import { normalizeBanksaladRows } from '../src/banksalad.js';
 
 const at = new Date('2026-09-24T12:40:00+09:00');
 const parse = (t, o = {}) => parseSms(t, { receivedAt: at, ...o });
@@ -263,4 +264,51 @@ test('요약: 출처 정보와 7일 기준 stale', () => {
   assert.equal(s.sourceStatus[1].rows, 1);
   assert.equal(s.stale, false);
   assert.equal(summarizeLedger(ledger, { now: new Date('2026-10-02T21:00:00+09:00') }).stale, true);
+});
+
+// ── 2026-11-26: 카드대금·이체로 나간 돈이 계좌 출금 문자로 지출에 잡히던 것, 한 줄 취소 문자 ──
+test('카드대금 안내 문자는 결제가 아니라 cardBill(받은 날짜·금액)', () => {
+  const r = parseSms('[Web발신]\n[KB국민카드]김*섭님 12/01 카드대금 550,325원(11/19기준) https://m.kbcard.com/z/a1', { receivedAt: new Date('2026-11-24T09:00:00+09:00') });
+  assert.deepEqual(r, { kind: 'cardBill', record: { date: '2026-11-24', amount: 550325, source: 'KB국민카드' } });
+});
+
+test('현대카드 한 줄 양식: 취소는 받은 날 음수로, 사용은 문자에 적힌 날로', () => {
+  const at = new Date('2026-11-21T10:05:00+09:00');
+  const c = parseSms('[Web발신]\n[현대카드] 김*섭님 11/20 신세계프라퍼티코엑스몰 사용 44,700원 취소처리되었습니다', { receivedAt: at });
+  assert.equal(c.kind, 'record');
+  assert.deepEqual([c.record.date, c.record.time, c.record.amount, c.record.merchant, c.record.source], ['2026-11-21', '10:05', -44700, '신세계프라퍼티코엑스몰', '현대카드']);
+  const u = parseSms('[Web발신]\n[현대카드] 김*섭님 11/03 카카오 - (주)안다르 사용 101,600원 승인', { receivedAt: at });
+  assert.deepEqual([u.record.date, u.record.amount, u.record.merchant], ['2026-11-03', 101600, '카카오 - (주)안다르']);
+});
+
+test('병합: 카드대금 안내와 같은 금액의 계좌 출금 문자(31일 안)·뱅크샐러드 출금 이체와 같은 문자(±1일)는 지출에서 뺀다', () => {
+  const out = mergeLedger({
+    banksalad: [],
+    sms: [bankSms('2026-11-24', '10:18', 550325, '출금'), bankSms('2026-11-20', '09:13', 500000, '출금'), bankSms('2026-11-25', '12:00', 30000, '출금'), sm('2026-11-24', '11:00', 550325, '카드결제')],
+    range: null,
+    transfersOut: [{ date: '2026-11-20', time: '09:13', amount: 500000, merchant: '450903', reason: '이체' }],
+    cardBills: [{ date: '2026-11-24', amount: 550325, source: 'KB국민카드' }],
+  });
+  assert.deepEqual(out.map((r) => `${r.kind}:${r.amount}`), ['bank:30000', 'card:550325']);
+});
+
+test('뱅크샐러드: 지출로 안 센 출금 이체는 transfersOut으로 따로 온다(들어온 이체·고정비 이체는 제외)', () => {
+  const { transfersOut, records } = normalizeBanksaladRows([
+    { 날짜: 46346, 시간: 0.38, 타입: '이체', 대분류: '이체', 소분류: '미분류', 내용: '45090301429787', 금액: -500000, 화폐: 'KRW', 결제수단: 'KB종합통장-저축예금' },
+    { 날짜: 46338, 시간: 0.5, 타입: '이체', 대분류: '카드대금', 소분류: '미분류', 내용: '현대카드대금', 금액: -1660803, 화폐: 'KRW', 결제수단: 'KB종합통장-저축예금' },
+    { 날짜: 46338, 시간: 0.5, 타입: '이체', 대분류: '이체', 소분류: '미분류', 내용: '친구', 금액: 30000, 화폐: 'KRW', 결제수단: 'KB종합통장-저축예금' },
+  ]);
+  assert.deepEqual(transfersOut.map((t) => [t.date, t.amount, t.reason]), [['2026-11-20', 500000, '이체'], ['2026-11-12', 1660803, '카드대금']]);
+  assert.equal(records.length, 0);
+});
+
+test('수집함 다시 읽기: 카드대금 안내와 AI가 버린 한 줄 취소 문자를 찾는다(AI가 이미 읽은 것·계좌 문자는 건드리지 않음)', () => {
+  const inbox = [
+    { id: 'a', receivedAt: '2026-11-24T00:00:00Z', text: '[Web발신]\n[KB국민카드]김*섭님 12/01 카드대금 550,325원(11/19기준)', result: 'ignored: AI: 결제 아님(other)' },
+    { id: 'b', receivedAt: '2026-11-21T01:05:00Z', text: '[Web발신]\n[현대카드] 김*섭님 11/20 신세계프라퍼티코엑스몰 사용 44,700원 취소처리되었습니다', result: 'ignored: AI: 결제 아님(cancel)' },
+    { id: 'c', receivedAt: '2026-11-12T05:20:00Z', text: '[Web발신]\n[현대카드] 김*섭님 11/03 네이버페이 사용 31,200원 취소처리되었습니다', result: 'parsed-ai' },
+  ];
+  const r = recoverFromInbox(inbox);
+  assert.deepEqual(r.cardBills.map((b) => [b.date, b.amount]), [['2026-11-24', 550325]]);
+  assert.deepEqual(r.records.map((x) => [x.id, x.amount]), [['b', -44700]]);
 });

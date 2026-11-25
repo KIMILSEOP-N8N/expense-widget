@@ -14,6 +14,9 @@ const AMOUNT_WON = /^(-?[\d,]+)\s*원/;
 const PLAIN_NUMBER = /^[\d,]+\s*원?$/;
 const DATE_TIME = /(\d{1,2})\/(\d{1,2})\s*(\d{1,2}):(\d{2})/;
 const ACCOUNT_LIKE = /\d+\*+\d*|\*{2,}/;
+const CARD_BILL = /카드\s*대금\s*([\d,]+)\s*원/;
+// 한 줄 양식: "[현대카드] 김*섭님 11/20 신세계프라퍼티코엑스몰 사용 44,700원 취소처리되었습니다"
+const ONE_LINE_USE = /(\d{1,2})\/(\d{1,2})\s+(.+?)\s+사용\s+([\d,]+)\s*원/;
 const FOREIGN_AMOUNT = /^(?:([A-Z]{3})\s*([\d,]+(?:\.\d+)?)|([\d,]+(?:\.\d+)?)\s*([A-Z]{3}))$/;
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -46,7 +49,10 @@ const unreadable = (reason) => ({ kind: 'ignore', reason, retryable: true });
  * @param {{ receivedAt?: Date, bankExcludes?: string[], fxRates?: Record<string, number> }} opts
  * 국민은행 입금 문자는 {kind:'deposit', record}로 돌려준다(지출이 아니라 「받은 돈」 목록용).
  *
- * @returns {{kind:'record'|'deposit', record:object} | {kind:'ignore', reason:string} | {kind:'needsFx', currency:string}}
+ * 카드대금 안내("[KB국민카드]김*섭님 12/01 카드대금 550,325원")는 {kind:'cardBill', record:{date, amount, source}} —
+ * 지출이 아니라, 같은 금액의 계좌 출금 문자를 카드대금으로 알아보는 데 쓴다(merge.js).
+ *
+ * @returns {{kind:'record'|'deposit'|'cardBill', record:object} | {kind:'ignore', reason:string} | {kind:'needsFx', currency:string}}
  */
 export function parseSms(raw, { receivedAt = new Date(), bankExcludes = [], fxRates = {} } = {}) {
   if (typeof raw !== 'string') return ignore('문자열이 아님');
@@ -58,6 +64,14 @@ export function parseSms(raw, { receivedAt = new Date(), bankExcludes = [], fxRa
   // "[Web발신]"은 마케팅·안내 문자에도 붙는다. 결제 문자에는 안 나오는 단어가 있으면 버린다.
   const notice = joined.match(/(인증번호|예정|명세서|청구|이벤트|쿠폰|당첨|대출|한도\s*(상향|안내)|발급|배송|택배)/);
   if (notice) return ignore(`안내·마케팅(${notice[1]})`);
+
+  // 카드대금 안내 — 결제가 아니지만, 며칠 안에 같은 금액이 계좌에서 "출금"으로 빠져나간다(받는 쪽 이름 없이).
+  // 2026-11-24: KB국민카드 대금 550,325원 출금 문자가 지출로 잡혀 카드로 쓴 돈을 두 번 셌다.
+  const bill = joined.match(CARD_BILL);
+  if (bill && /(현대|국민|KB)/.test(joined)) {
+    const source = /현대/.test(joined) ? '현대카드' : 'KB국민카드';
+    return { kind: 'cardBill', record: { date: kst(receivedAt).ymd, amount: toNumber(bill[1]), source } };
+  }
 
   const isBank = /(입금|출금)/.test(joined) && !/(승인|취소)/.test(joined);
   // 쓰는 곳(현대카드·KB국민카드·국민은행)에서 온 문자만 인정 — 다른 이름으로 "승인"을 흉내 낸 스팸 차단
@@ -71,13 +85,28 @@ export function parseSms(raw, { receivedAt = new Date(), bankExcludes = [], fxRa
 
   return isBank
     ? parseBank(lines, joined, when, timeEstimated, bankExcludes)
-    : parseCard(lines, joined, when, timeEstimated, fxRates);
+    : parseCard(lines, joined, when, timeEstimated, fxRates, { date: kst(receivedAt).ymd, time: kst(receivedAt).hhmm, at: receivedAt });
 }
 
-function parseCard(lines, joined, when, timeEstimated, fxRates) {
+function parseCard(lines, joined, when, timeEstimated, fxRates, received) {
   if (/거절/.test(joined)) return ignore('거절');
   const cancel = /취소/.test(joined);
   if (!cancel && !/승인/.test(joined)) return unreadable('결제 문자 아님');
+
+  const source = /현대/.test(joined) ? '현대카드' : /(국민|KB)/.test(joined) ? 'KB국민카드' : '카드(문자)';
+  // 한 줄 양식("… 11/20 가게 사용 44,700원 취소처리되었습니다") — 예전엔 AI가 읽다가 가끔 "결제 아님"으로 버렸다(2026-11-20).
+  // 취소는 문자를 받은 날(취소된 날)로, 시각은 문자에 없어서 받은 시각.
+  const one = joined.match(ONE_LINE_USE);
+  if (one && !lines.some((l) => AMOUNT_WON.test(l))) {
+    const amt = toNumber(one[4]);
+    if (!amt) return ignore('금액 0');
+    const merchant = one[3].replace(/^.*님\s*/, '').trim() || '가맹점 미상';
+    const date = cancel ? received : resolveDate(+one[1], +one[2], 0, 0, received.at);
+    return {
+      kind: 'record',
+      record: { date: date.date, time: received.time, amount: cancel ? -amt : amt, merchant, source, kind: 'card', installment: 0, origin: 'sms', timeEstimated: true },
+    };
+  }
 
   const amountLine = lines.find((l) => AMOUNT_WON.test(l) && !SUMMARY_LINE.test(l));
   let amount;
@@ -96,7 +125,6 @@ function parseCard(lines, joined, when, timeEstimated, fxRates) {
   }
   if (!amount) return ignore('금액 0');
 
-  const source = /현대/.test(joined) ? '현대카드' : /(국민|KB)/.test(joined) ? 'KB국민카드' : '카드(문자)';
   const header = (l) => /(승인|취소)/.test(l) || /^\[.*\]/.test(l) || /(현대카드|국민카드|KB카드)/.test(l);
   // 가린 카드 주인 이름 줄("김*섭"). 2026-09-25부터 오는 '현대 네이버 승인' 양식은 '님' 없이 와서 가게 이름으로 잘못 읽혔다
   const maskedName = (l) => /^[가-힣A-Za-z]{1,4}\*+[가-힣A-Za-z]{0,4}(님)?$/.test(l);
@@ -251,4 +279,22 @@ export function applyAiResult(raw, ai, { receivedAt = new Date(), bankExcludes =
       installment: months, origin: 'sms', timeEstimated, aiParsed: true, ...(foreign ?? {}),
     },
   };
+}
+
+/**
+ * 문자 수집함(staticData.smsInbox, 원문 최근 200개)에서 규칙이 바뀌어 이제는 읽히는 것을 다시 찾는다 — 불러오기 때마다 돈다.
+ * - 카드대금 안내(이전엔 AI가 "결제 아님"으로 버림) → cardBills
+ * - AI가 버렸던 카드 문자 중 이제 규칙으로 읽히는 것(한 줄 취소 양식 등) → records(카드만 — 계좌 쪽은 개인 설정이 필요해서 건드리지 않음)
+ * 이미 원장에 있는지는 부르는 쪽이 금액·날짜로 확인한다.
+ */
+export function recoverFromInbox(inbox = []) {
+  const cardBills = [];
+  const records = [];
+  for (const m of inbox) {
+    if (!m || typeof m.text !== 'string' || !m.receivedAt) continue;
+    const r = parseSms(m.text.replace('[테스트]', ''), { receivedAt: new Date(m.receivedAt) });
+    if (r.kind === 'cardBill') cardBills.push({ ...r.record, id: m.id });
+    else if (r.kind === 'record' && r.record.kind === 'card' && /^(ignored: AI|pending-ai)/.test(String(m.result))) records.push({ ...r.record, id: m.id });
+  }
+  return { cardBills, records };
 }

@@ -88,8 +88,28 @@ export function dedupeCardBankSms(sms) {
     || !cards.some((c) => c.amount === s.amount && c.date === s.date && Math.abs(smsMs(c) - smsMs(s)) <= 5 * 60000));
 }
 
-export function mergeLedger({ banksalad = [], sms: rawSms = [], range = null, exportedAt = null, coverage = null }) {
-  const sms = dedupeCardBankSms(rawSms);
+/**
+ * 지출이 아닌 계좌 출금(뱅크샐러드의 출금 이체, 카드대금 안내 문자)과 같은 돈인 계좌 출금 문자를 거른다.
+ * 이체는 금액 같고 날짜 ±1일, 카드대금은 안내 문자 날짜 기준 앞뒤 31일 안(KB는 결제일 전에 미리 빠져나가기도 한다).
+ * 각 항목은 문자 한 건에만 쓴다. 카드 문자·해외 추정액은 건드리지 않는다.
+ */
+function dropNonSpending(sms, transfersOut = [], cardBills = []) {
+  const pool = [
+    ...transfersOut.map((t) => ({ t, days: 1, used: false })),
+    ...cardBills.map((t) => ({ t, days: 31, used: false })),
+  ];
+  if (!pool.length) return sms;
+  return sms.filter((s) => {
+    if (s.kind !== 'bank' || s.estimated || !(s.amount > 0)) return true;
+    const hit = pool.find((p) => !p.used && p.t.amount === s.amount && Math.abs(dayNum(p.t.date) - dayNum(s.date)) <= p.days);
+    if (!hit) return true;
+    hit.used = true;
+    return false;
+  });
+}
+
+export function mergeLedger({ banksalad = [], sms: rawSms = [], range = null, exportedAt = null, coverage = null, transfersOut = [], cardBills = [] }) {
+  const sms = dropNonSpending(dedupeCardBankSms(rawSms), transfersOut, cardBills);
   const cov = toCoverage({ coverage, range, exportedAt });
   if (!cov) return [...banksalad, ...sms];
   const pool = banksalad.map((r) => ({ r, used: false }));
@@ -167,7 +187,7 @@ function nextMonthKey(month) {
 export function summarizeLedger(ledger, { budget = 0, now = new Date(), month = null } = {}) {
   const sms = ledger.smsRecords || [];
   const coverage = coverageOf(ledger);
-  const merged = mergeLedger({ banksalad: ledger.records || [], sms, coverage });
+  const merged = mergeLedger({ banksalad: ledger.records || [], sms, coverage, transfersOut: ledger.transfersOut || [], cardBills: ledger.cardBills || [] });
   const deposits = mergeDeposits({ banksalad: ledger.deposits || [], sms: ledger.smsDeposits || [], coverage });
   const cur = monthKey(now);
   const months = coveredMonths(ledger, now);

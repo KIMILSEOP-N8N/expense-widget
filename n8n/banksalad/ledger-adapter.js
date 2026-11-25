@@ -6,7 +6,7 @@ const rows = $input.all().map((i) => i.json).filter((r) => r && Object.keys(r).l
 const range = parseBanksaladRange(meta.filename);
 if (!range) throw new Error('파일명에서 조회 기간을 못 읽었습니다: ' + meta.filename);
 const exportedAt = parseBanksaladExportedAt(meta.subject);
-const { records, deposits, skipped } = normalizeBanksaladRows(rows);
+const { records, deposits, transfersOut, skipped } = normalizeBanksaladRows(rows);
 
 const sd = $getWorkflowStaticData('global');
 const ledger = sd.ledger || { records: [] };
@@ -27,6 +27,22 @@ ledger.deposits = (ledger.deposits || [])
   .filter((r) => (r.date < range.start || r.date > range.end) && r.date >= keepFrom)
   .concat(deposits);
 ledger.smsDeposits = (ledger.smsDeposits || []).filter((r) => r.date >= smsKeepFrom);
+// 지출로 안 센 출금 이체(카드대금·내 계좌끼리 등) — 같은 돈의 계좌 출금 문자를 거르는 데만 쓰니 문자처럼 70일
+ledger.transfersOut = (ledger.transfersOut || [])
+  .filter((r) => (r.date < range.start || r.date > range.end) && r.date >= smsKeepFrom)
+  .concat(transfersOut);
+// 문자 수집함에서 규칙이 바뀌어 이제 읽히는 것(카드대금 안내, AI가 버린 한 줄 취소 문자) — 놓친 것을 메운다
+const recovered = recoverFromInbox(sd.smsInbox || []);
+const sameMoney = (a, b) => a.date === b.date && a.amount === b.amount;
+ledger.cardBills = (ledger.cardBills || []).filter((r) => r.date >= smsKeepFrom);
+for (const b of recovered.cardBills) if (b.date >= smsKeepFrom && !ledger.cardBills.some((x) => sameMoney(x, b))) ledger.cardBills.push({ date: b.date, amount: b.amount, source: b.source });
+for (const r of recovered.records) {
+  if (r.date < smsKeepFrom || ledger.smsRecords.some((x) => sameMoney(x, r))) continue;
+  const { id, ...rec } = r;
+  ledger.smsRecords.push(rec);
+  const hit = (sd.smsInbox || []).find((m) => m.id === id);
+  if (hit) hit.result = 'parsed (다시 읽음)';
+}
 // 뱅크샐러드로 불러온 적 있는 가장 이른 날 — 월별 지출에서 일부만 있는 첫 달을 빼는 데 쓴다(coveredMonths)
 ledger.coverageStart = [ledger.coverageStart || (ledger.lastRange && ledger.lastRange.start), range.start].filter(Boolean).sort()[0];
 // 문자와 맞춰 볼 때 쓰는 '불러온 기간' — 마지막 파일만이 아니라 전부(10/1–10/2만 불러오자 9월 문자가 두 번 세졌던 일)

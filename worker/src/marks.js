@@ -6,7 +6,12 @@
  * - 고정비: {"type":"fixed","merchant":"넷플릭스","amount":17000,"on":true|false}
  *   가게 이름으로 저장해 매달 반복된다(2026-09-27 사용자 결정 "매달 반복").
  *
- * 저장 위치: ledger.returnedMarks [{date, amount, merchant, markedAt}], ledger.fixedRules [{merchant, amount, addedAt}]
+ * - 지출에서 빼기: {"type":"excluded","tx":{date,time,amount,merchant},"on":true|false}
+ *   지출이 아닌 결제(내 다른 계좌로 옮긴 돈, 빌려준 돈 등)를 사용자가 직접 뺀다(aggregate.js matchExcluded).
+ *   2026-11-25 사용자: "애매한 건들이 있어서 지출 내역에서 지출로 안 잡을 수 있도록 수동으로 뺄 수 있는 기능".
+ *
+ * 저장 위치: ledger.returnedMarks [{date, amount, merchant, markedAt}], ledger.fixedRules [{merchant, amount, addedAt}],
+ *           ledger.excludedMarks [{date, time, amount, merchant, markedAt}]
  */
 
 import { merchantKey } from './aggregate.js';
@@ -14,9 +19,13 @@ import { FIXED_EXPENSES } from './categories.js';
 
 const MARK_KEEP_DAYS = 400; // 원장과 같은 기간만 기억한다(merge.js LEDGER_KEEP_DAYS — 지난 달 요약에도 돌려받은 돈이 남게)
 export const FIXED_RULES_MAX = 30;
+export const EXCLUDED_MARKS_MAX = 500;
 
 const isYmd = (v) => typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
 const isAmount = (v) => Number.isInteger(v) && v > 0 && v <= 100000000;
+// 지출에서 빼기는 취소·환불(음수) 줄도 뺄 수 있게
+const isSignedAmount = (v) => Number.isInteger(v) && v !== 0 && Math.abs(v) <= 100000000;
+const isHhmm = (v) => typeof v === 'string' && /^\d{2}:\d{2}$/.test(v);
 const cleanMerchant = (v) => (typeof v === 'string' ? v.normalize('NFKC').trim().slice(0, 100) : '');
 
 /** 이미 목록에 있는 고정비(categories.js)에 걸리는 결제인지 — 같은 걸 두 번 세지 않게 */
@@ -74,5 +83,26 @@ export function applyMark(ledger, body, now = new Date()) {
     return { ok: true };
   }
 
-  return { error: 'type은 returned 또는 fixed여야 합니다' };
+  if (body.type === 'excluded') {
+    const t = body.tx;
+    if (!t || typeof t !== 'object' || !isYmd(t.date) || !isSignedAmount(t.amount)) return { error: '결제 정보(date, amount)가 올바르지 않습니다' };
+    const mark = { date: t.date, time: isHhmm(t.time) ? t.time : '', amount: t.amount, merchant: cleanMerchant(t.merchant) };
+    const marks = (ledger.excludedMarks || []).filter((m) => m.date >= keepFrom);
+    const same = (m) => m.amount === mark.amount && m.date === mark.date && (m.time || '') === mark.time && merchantKey(m.merchant) === merchantKey(mark.merchant);
+    const near = (m) => m.amount === mark.amount && Math.abs(Date.parse(m.date) - Date.parse(mark.date)) <= 86400000;
+    if (body.on) {
+      if (!marks.some(same)) {
+        if (marks.length >= EXCLUDED_MARKS_MAX) return { error: `지출에서 뺀 내역은 ${EXCLUDED_MARKS_MAX}건까지예요` };
+        marks.push({ ...mark, markedAt: now.toISOString() });
+      }
+    } else {
+      // 문자로 잡혔던 결제가 뱅크샐러드 행으로 바뀌어(시각·가게 이름이 달라져도) 되돌릴 수 있게 — 받은 돈과 같은 방식
+      const idx = marks.findIndex(same) >= 0 ? marks.findIndex(same) : marks.findIndex(near);
+      if (idx >= 0) marks.splice(idx, 1);
+    }
+    ledger.excludedMarks = marks;
+    return { ok: true };
+  }
+
+  return { error: 'type은 returned, fixed, excluded 중 하나여야 합니다' };
 }

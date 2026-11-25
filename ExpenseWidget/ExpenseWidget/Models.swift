@@ -72,6 +72,10 @@ nonisolated struct Summary: Codable, Equatable {
     /// true면 지난 달 요약(GET ?month=2026-07) — 그 달 전체, 예산·불러오기는 없음
     var pastMonth: Bool?
     var isPastMonth: Bool { pastMonth == true }
+    /// 「지출에서 빼기」로 사용자가 뺀 결제(최신순, 이 달 것만). 합계·카테고리·캘린더엔 이미 안 들어 있다.
+    /// 최근 내역 맨 아래 「지출에서 뺀 내역」에 접어서 보여주고 거기서 되돌린다. 옛 서버 응답엔 없어서 nil.
+    var excluded: [Transaction]?
+    var excludedTotal: Int?
 
     /// 서버가 붙여주지 않는 필드가 생겨도 앱이 죽지 않도록 기본값을 둡니다.
     init(from decoder: Decoder) throws {
@@ -111,6 +115,9 @@ nonisolated struct Summary: Codable, Equatable {
         monthlyTotals = try? c.decodeIfPresent([MonthTotal].self, forKey: .monthlyTotals)
         lastMonthByDay = try? c.decodeIfPresent([DayTotal].self, forKey: .lastMonthByDay)
         pastMonth = try? c.decodeIfPresent(Bool.self, forKey: .pastMonth)
+        let rawExcluded = try? c.decodeIfPresent([Lossy<Transaction>].self, forKey: .excluded)
+        excluded = rawExcluded.flatMap { $0 }.map { Transaction.numbered($0) }
+        excludedTotal = try? c.decodeIfPresent(Int.self, forKey: .excludedTotal)
     }
 
     /// 위젯에 ⚠를 띄워야 하는 데이터 상태 — 뱅크샐러드 내보내기가 오래됐거나(stale) 일부 출처를 못 읽음.
@@ -162,6 +169,8 @@ nonisolated struct Summary: Codable, Equatable {
         monthlyTotals = nil
         lastMonthByDay = nil
         pastMonth = nil
+        excluded = nil
+        excludedTotal = nil
     }
 
     /// 이번 달 몇 번째 날인지 (예산 페이스 계산용)

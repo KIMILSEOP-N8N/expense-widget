@@ -177,3 +177,55 @@ test('월별: 옛 원장(coverageStart 없음)은 마지막 파일 기간 시작
   // 400일 전(2025-08-23)은 1일이 아니라 8월은 일부 — 9월부터
   assert.equal(coveredMonths({ coverageStart: '2024-01-01' }, now)[0], '2025-09');
 });
+
+// ── 지출에서 빼기(2026-11-25) ──
+test('지출에서 뺀 결제는 합계·카테고리·캘린더·건수에서 빠지고 excluded 목록으로 따로 온다', () => {
+  const s = buildSummary([spend(), spend({ merchant: '최*롱', amount: 1250000, time: '15:28', source: '국민은행', kind: 'bank', category: '이체/송금' })], {
+    now, excludedMarks: [{ date: '2026-09-20', time: '15:28', amount: 1250000, merchant: '최*롱' }],
+  });
+  assert.equal(s.total, 50000);
+  assert.equal(s.transactionCount, 1);
+  assert.equal(s.bankTotal, 0);
+  assert.deepEqual(s.byCategory.map((c) => c.name), ['식비']);
+  assert.equal(s.byDay.find((d) => d.date === '2026-09-20').amount, 50000);
+  assert.deepEqual(s.excluded.map((t) => [t.merchant, t.amount]), [['최*롱', 1250000]]);
+  assert.equal(s.excludedTotal, 1250000);
+  assert.ok(!s.transactions.some((t) => t.merchant === '최*롱'));
+});
+
+test('지출에서 빼기: 문자로 잡혔던 결제가 뱅크샐러드 행(다른 시각·이름, 하루 차이)으로 바뀌어도 빠진 채로, 같은 금액 두 건 중 하나만', () => {
+  const s = buildSummary([
+    spend({ date: '2026-09-21', time: '09:00', merchant: '뱅크샐러드 표기', amount: 30000 }),
+    spend({ date: '2026-09-25', time: '12:00', merchant: '다른 날 같은 금액', amount: 30000 }),
+  ], { now, excludedMarks: [{ date: '2026-09-20', time: '23:50', amount: 30000, merchant: '문자 표기' }] });
+  assert.deepEqual(s.excluded.map((t) => t.date), ['2026-09-21']);
+  assert.equal(s.total, 30000);
+});
+
+test('지출에서 빼기: 고정비로 잡히던 결제를 빼면 그 고정비는 아직 안 나간 것으로', () => {
+  const rent = spend({ merchant: '유탑트윈팰리스입주자', amount: 111400, kind: 'bank', source: '국민은행', category: '주거/공과금' });
+  const on = buildSummary([rent], { now });
+  const off = buildSummary([rent], { now, excludedMarks: [{ date: rent.date, time: rent.time, amount: rent.amount, merchant: rent.merchant }] });
+  assert.equal(on.fixedExpenses.find((f) => f.name === '관리비').status, 'paid');
+  assert.equal(off.fixedExpenses.find((f) => f.name === '관리비').status, 'pending');
+});
+
+test('applyMark: 지출에서 빼기·되돌리기(문자→뱅크샐러드로 바뀌어도 ±1일 같은 금액이면 되돌린다), 취소 줄(음수)도 뺄 수 있다', () => {
+  const ledger = {};
+  assert.deepEqual(applyMark(ledger, { type: 'excluded', tx: { date: '2026-09-20', time: '15:28', amount: 1250000, merchant: '최*롱' }, on: true }, now), { ok: true });
+  applyMark(ledger, { type: 'excluded', tx: { date: '2026-09-20', time: '15:28', amount: 1250000, merchant: '최*롱' }, on: true }, now);
+  assert.equal(ledger.excludedMarks.length, 1);
+  assert.equal(ledger.excludedMarks[0].time, '15:28');
+  applyMark(ledger, { type: 'excluded', tx: { date: '2026-09-21', time: '09:00', amount: 1250000, merchant: '뱅크샐러드 표기' }, on: false }, now);
+  assert.equal(ledger.excludedMarks.length, 0);
+  assert.deepEqual(applyMark(ledger, { type: 'excluded', tx: { date: '2026-09-22', amount: -5000, merchant: '취소' }, on: true }, now), { ok: true });
+  assert.match(applyMark(ledger, { type: 'excluded', tx: { date: '2026-09-22', amount: 0 }, on: true }, now).error, /결제 정보/);
+  assert.match(applyMark(ledger, { type: 'excluded', tx: null, on: true }, now).error, /결제 정보/);
+});
+
+test('summarizeLedger: 원장의 지출에서 빼기 표시가 요약에 반영된다', () => {
+  const ledger = { records: [spend(), spend({ merchant: '출금', amount: 200500, time: '10:05' })], excludedMarks: [{ date: '2026-09-20', time: '10:05', amount: 200500, merchant: '출금' }] };
+  const s = summarizeLedger(ledger, { now });
+  assert.equal(s.total, 50000);
+  assert.equal(s.excluded.length, 1);
+});

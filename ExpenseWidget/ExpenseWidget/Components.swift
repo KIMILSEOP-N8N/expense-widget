@@ -165,10 +165,24 @@ struct WarningBox: View {
 
 // MARK: - 거래 한 줄
 
-/// 최근 내역·캘린더 날짜 상세·카테고리 펼침이 같이 쓰는 한 줄
+/// 「지출에서 빼기」 동작 — ContentView가 넣어 준다(없으면 길게 눌러도 메뉴가 안 뜬다). on=false면 되돌리기.
+struct ExcludeActionKey: EnvironmentKey {
+    static let defaultValue: ((Transaction, Bool) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var excludeAction: ((Transaction, Bool) -> Void)? {
+        get { self[ExcludeActionKey.self] }
+        set { self[ExcludeActionKey.self] = newValue }
+    }
+}
+
+/// 최근 내역·캘린더 날짜 상세·카테고리 펼침이 같이 쓰는 한 줄.
+/// 길게 누르면 「지출에서 빼기」 — 내 다른 계좌로 옮긴 돈처럼 지출이 아닌 결제를 직접 뺀다(2026-11-25 사용자 요청).
 struct TransactionRow: View {
     let tx: Transaction
     var showDate = true
+    @Environment(\.excludeAction) private var excludeAction
 
     private var meta: String {
         let when = showDate ? "\(tx.shortDate) \(tx.time)" : tx.time
@@ -203,6 +217,81 @@ struct TransactionRow: View {
                 .foregroundStyle(tx.isRefund ? Color.green : Color.primary)
         }
         .padding(.vertical, 7)
+        .contentShape(Rectangle())
+        .contextMenu {
+            // 돌려받은 돈 줄은 받은 돈 화면에서 체크를 풀어야 한다
+            if let excludeAction, !tx.isReturned {
+                Button(role: .destructive) {
+                    excludeAction(tx, true)
+                } label: {
+                    Label("지출에서 빼기", systemImage: "minus.circle")
+                }
+            }
+        }
+    }
+}
+
+/// 최근 내역 맨 아래 「지출에서 뺀 내역 N건」 — 접어 두고, 펼치면 한 줄씩 「되돌리기」
+struct ExcludedSection: View {
+    let items: [Transaction]
+    @Environment(\.excludeAction) private var excludeAction
+    @State private var open = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Divider()
+            Button {
+                withAnimation(.snappy) { open.toggle() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .rotationEffect(.degrees(open ? 90 : 0))
+                    Text("지출에서 뺀 내역 \(items.count)건")
+                        .font(.caption.weight(.semibold))
+                    Spacer()
+                    Text("\(Won.plain(items.reduce(0) { $0 + $1.amount }))원")
+                        .font(.caption)
+                        .monospacedDigit()
+                }
+                .foregroundStyle(.secondary)
+                .padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open {
+                ForEach(items) { tx in
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tx.merchant).lineLimit(1).strikethrough().foregroundStyle(.secondary)
+                            Text("\(tx.shortDate) \(tx.time) · \(SourceName.display(tx.source))")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer(minLength: 8)
+                        Text(Won.plain(tx.amount))
+                            .monospacedDigit()
+                            .strikethrough()
+                            .foregroundStyle(.secondary)
+                        if let excludeAction {
+                            Button("되돌리기") { excludeAction(tx, false) }
+                                .font(.caption.weight(.semibold))
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                    if tx.id != items.last?.id { Divider() }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(.top, 4)
+        #if DEBUG
+        // 개발용: `SIMCTL_CHILD_OPEN_PICKER=1`이면 펼친 채로
+        .onAppear { if ProcessInfo.processInfo.environment["OPEN_PICKER"] == "1" { open = true } }
+        #endif
     }
 }
 

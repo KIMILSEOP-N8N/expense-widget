@@ -16,6 +16,7 @@ struct SummaryScreen: View {
     var onOpenMonths: (() -> Void)? = nil
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(spacing: 16) {
                 if let month = model.viewMonth, !isPlaceholder {
@@ -35,11 +36,21 @@ struct SummaryScreen: View {
                                systemImage: "exclamationmark.icloud")
                 }
                 CalendarCard(summary: summary)
-                RecentCard(transactions: summary.recent)
+                RecentCard(transactions: summary.recent, excluded: summary.excluded ?? [])
+                    .id("recent")
             }
             .padding(.horizontal, 16)
             .padding(.top, 4)
             .padding(.bottom, 28)
+        }
+        #if DEBUG
+        // 개발용: `SIMCTL_CHILD_SCROLL_TO=recent`로 최근 내역(맨 아래 「지출에서 뺀 내역」)까지 내려서 시작
+        .task(id: isPlaceholder) {
+            guard !isPlaceholder, ProcessInfo.processInfo.environment["SCROLL_TO"] == "recent" else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            proxy.scrollTo("recent", anchor: .bottom)
+        }
+        #endif
         }
         .background(AppColor.background)
         .redacted(reason: isPlaceholder ? .placeholder : [])
@@ -366,21 +377,27 @@ struct BudgetBullet: View {
 
 struct RecentCard: View {
     let transactions: [Transaction]
+    /// 「지출에서 빼기」로 뺀 결제 — 맨 아래 접힌 칸에서 되돌린다
+    var excluded: [Transaction] = []
 
     var body: some View {
         MonoCard(label: "최근 내역", tag: transactions.isEmpty ? nil : "\(transactions.count)건") {
-            if transactions.isEmpty {
-                Text("이번 달 내역이 아직 없어요.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            } else {
-                VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                if transactions.isEmpty {
+                    Text("이번 달 내역이 아직 없어요.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
                     ForEach(transactions) { tx in
                         TransactionRow(tx: tx)
                         if tx.id != transactions.last?.id {
                             Divider().padding(.leading, 18)
                         }
                     }
+                }
+                if !excluded.isEmpty {
+                    ExcludedSection(items: excluded)
                 }
             }
         }

@@ -67,6 +67,23 @@ export function matchReturned(deposits, marks = []) {
   return hit;
 }
 
+/**
+ * 「지출에서 빼기」 표시(marks: {date, time, amount, merchant}) → 뺄 결제들.
+ * 받은 돈과 같은 방식: 금액이 같고 날짜가 ±1일이면 같은 결제로 보고(문자로 잡힌 결제가 나중에
+ * 뱅크샐러드 행으로 바뀌어 시각·가게 이름이 달라져도 빠진 채로), 같은 날·같은 시각·같은 이름이 먼저.
+ */
+export function matchExcluded(records, marks = []) {
+  const hit = new Set();
+  const score = (r, m) => (r.date === m.date ? 0 : 4) + (merchantKey(r.merchant) === merchantKey(m.merchant) ? 0 : 2) + (m.time && r.time === m.time ? 0 : 1);
+  for (const m of marks) {
+    const best = records
+      .filter((r) => !hit.has(r) && r.amount === m.amount && dayDiff(r.date, m.date) <= 1)
+      .sort((a, b) => score(a, m) - score(b, m))[0];
+    if (best) hit.add(best);
+  }
+  return hit;
+}
+
 /** Date → KST 기준 {year, month, day, ymd} */
 export function kstParts(date = new Date()) {
   const shifted = new Date(date.getTime() + KST_OFFSET_MS);
@@ -158,7 +175,7 @@ export function budgetConfigFromApp(input, now = new Date()) {
 
 /**
  * @param {Array} records normalize.js가 만든 레코드 배열
- * @param {object} opts { now, budget, recentLimit, deposits, returnedMarks, fixedRules }
+ * @param {object} opts { now, budget, recentLimit, deposits, returnedMarks, fixedRules, excludedMarks }
  *   deposits: 들어온 돈 목록(merge.js mergeDeposits), returnedMarks: 「받은 돈」에서 체크한 표시,
  *   fixedRules: 사용자가 추가한 고정비 규칙({merchant, amount}) — 셋 다 원장(marks.js)에 저장된다.
  */
@@ -174,13 +191,19 @@ export function buildSummary(records, opts = {}) {
 
   // 중복 제거: 같은 날짜+시각+금액+가맹점이면 한 건으로 봅니다
   const seen = new Set();
-  const unique = [];
+  const deduped = [];
   for (const r of inRange) {
     const key = `${r.date}|${r.time}|${r.amount}|${r.merchant}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    unique.push({ ...r, category: r.category ?? categorize(r.merchant) });
+    deduped.push({ ...r, category: r.category ?? categorize(r.merchant) });
   }
+  // 「지출에서 빼기」로 사용자가 뺀 결제 — 합계·카테고리·캘린더·고정비 어디에도 안 세고, 앱이 되돌릴 수 있게 따로 목록으로
+  const excludedSet = matchExcluded(deduped, opts.excludedMarks);
+  const unique = deduped.filter((r) => !excludedSet.has(r));
+  const excluded = deduped.filter((r) => excludedSet.has(r))
+    .sort((a, b) => `${b.date}${b.time}`.localeCompare(`${a.date}${a.time}`));
+  const excludedTotal = excluded.reduce((sum, r) => sum + r.amount, 0);
 
   // 받은 돈: 이번 달 입금 목록 + 체크한 것은 '돌려받은 돈' 음수 내역으로 합계에서 뺀다
   const salaries = (opts.deposits ?? []).filter(isExcludedDeposit);
@@ -339,5 +362,7 @@ export function buildSummary(records, opts = {}) {
     deposits,
     hiddenDeposits,
     returnedTotal,
+    excluded,
+    excludedTotal,
   };
 }

@@ -11,7 +11,7 @@
  * 친구가 돌려준 돈처럼 사용자가 체크한 것만 지출에서 뺀다(aggregate.js의 '돌려받은 돈').
  */
 
-import { categorize, isPgMerchant } from './categories.js';
+import { categorize, isPgMerchant, FIXED_EXPENSES } from './categories.js';
 import { parseDate, parseTime } from './normalize.js';
 
 /**
@@ -32,6 +32,21 @@ export const BANKSALAD_EXCLUDES = [
  * 페이·머니·포인트 충전과 외화 지갑만 이름으로 고른다.
  */
 const BANK_CHARGE = /트래블월렛|트래블로그|(페이|머니|포인트)\s*충전/;
+
+/**
+ * 뱅크샐러드가 '이체'로 주지만 실제로는 고정 지출인 계좌 출금 — 집주인에게 보낸 월세, 관리비.
+ * 2026-11-25 확인: 9월 월세는 '지출'로 왔는데 10월 월세(10/22)·관리비(10/25)는 뱅크샐러드 기록에서 빠져
+ * 문자로만 잡혀 있었다(1~4월 주거/공과금이 비어 있던 것도 같은 이유로 보임). 이체 중 받는 쪽(내용)이
+ * 고정비 키워드(categories.js FIXED_EXPENSES)에 걸리는 출금만 지출로 센다 — 내 계좌끼리·카드대금은 그대로 뺀다.
+ */
+function isFixedTransfer(row, merchant, payment) {
+  if (kindOf(payment) !== 'bank' || !(-Number(row['금액']) > 0)) return false;
+  if (/(내계좌이체|카드대금)/.test(clean(row['대분류']))) return false;
+  const upper = merchant.normalize('NFKC').toUpperCase();
+  const amount = -Number(row['금액']);
+  return FIXED_EXPENSES.some((f) => f.keywords.some((k) => upper.includes(k.toUpperCase()))
+    && (f.amountMin == null || amount >= f.amountMin) && (f.amountMax == null || amount <= f.amountMax));
+}
 
 /** 우리 카테고리 규칙이 '기타'로 떨어질 때 뱅크샐러드 대분류로 대신하되, 겹치는 이름은 맞춘다. */
 const BANKSALAD_CATEGORY_MAP = {
@@ -105,7 +120,9 @@ export function normalizeBanksaladRows(rows) {
     const currency = clean(row['화폐']) || 'KRW';
     const merchant = clean(row['내용']) || '내용 없음';
     const payment = clean(row['결제수단']);
-    if (type !== '지출') {
+    if (type === '이체' && currency === 'KRW' && isFixedTransfer(row, merchant, payment)) {
+      // 월세·관리비 — 아래 지출 처리로 이어진다
+    } else if (type !== '지출') {
       skipped.transfer++;
       const dep = currency === 'KRW' ? depositOf(row, type, merchant, payment) : null;
       if (dep) deposits.push(dep);

@@ -85,6 +85,12 @@ struct APIClient {
         try await postMark(["type": "fixed", "merchant": merchant, "amount": amount, "on": on])
     }
 
+    /// 지출에서 빼기/되돌리기 — 지출이 아닌 결제(내 다른 계좌로 옮긴 돈 등)를 합계에서 뺀다. 서버가 금액·날짜(±1일)로 기억한다.
+    func setExcluded(_ tx: Transaction, on: Bool) async throws -> Summary {
+        let item: [String: Any] = ["date": tx.date, "time": tx.time, "amount": tx.amount, "merchant": tx.merchant]
+        return try await postMark(["type": "excluded", "tx": item, "on": on])
+    }
+
     private func postMark(_ body: [String: Any]) async throws -> Summary {
         let url = try summaryURL().deletingLastPathComponent().appendingPathComponent(Config.marksWebhookPath)
         var req = URLRequest(url: url)

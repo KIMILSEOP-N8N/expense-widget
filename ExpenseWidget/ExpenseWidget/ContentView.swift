@@ -124,6 +124,19 @@ final class ExpenseViewModel: ObservableObject {
         loadedAt = Date()
         errorText = nil
         WidgetCenter.shared.reloadAllTimelines()
+        // 지난 달을 보는 중이면 그 달 요약도 다시(서버 응답은 이번 달 요약이라 — 지난 달 결제를 뺐을 때 바로 보이게)
+        if let month = viewMonth, let past = try? await APIClient.shared.fetchSummary(month: month), viewMonth == month {
+            withAnimation(.snappy) { monthSummary = past }
+        }
+    }
+
+    /// 지출에서 빼기/되돌리기 — 실패하면 화면 위 오류 줄로 알린다(메뉴에서 바로 부르므로 던지지 않는다)
+    func setExcluded(_ tx: Transaction, on: Bool) async {
+        do {
+            try await saveMark { try await APIClient.shared.setExcluded(tx, on: on) }
+        } catch {
+            errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
+        }
     }
 }
 
@@ -187,21 +200,25 @@ struct ContentView: View {
                     }
                 }
                 .sheet(item: $sheet) { which in
-                    switch which {
-                    case .categories:
-                        if let summary = model.displayed { CategoryScreen(summary: summary) }
-                    case .months:
-                        MonthsScreen(model: model)
-                    case .deposits:
-                        DepositsScreen(model: model)
-                    case .fixed:
-                        FixedExpensesScreen(model: model)
-                    case .settings:
-                        SettingsScreen(model: model)
-                    case .budget:
-                        SettingsScreen(model: model, focusBudget: true)
+                    Group {
+                        switch which {
+                        case .categories:
+                            if let summary = model.displayed { CategoryScreen(summary: summary) }
+                        case .months:
+                            MonthsScreen(model: model)
+                        case .deposits:
+                            DepositsScreen(model: model)
+                        case .fixed:
+                            FixedExpensesScreen(model: model)
+                        case .settings:
+                            SettingsScreen(model: model)
+                        case .budget:
+                            SettingsScreen(model: model, focusBudget: true)
+                        }
                     }
+                    .environment(\.excludeAction, excludeAction)
                 }
+                .environment(\.excludeAction, excludeAction)
                 .task {
                     if SharedStore.shared.isConfigured { await model.load() }
                     #if DEBUG
@@ -243,6 +260,11 @@ struct ContentView: View {
             // 처음 불러오는 동안 — 같은 화면 틀에 회색 자리표시가 반짝인다
             SummaryScreen(summary: .placeholder, model: model, isPlaceholder: true)
         }
+    }
+
+    /// 거래 한 줄을 길게 눌러 「지출에서 빼기」·뺀 내역의 「되돌리기」
+    private var excludeAction: (Transaction, Bool) -> Void {
+        { tx, on in Task { await model.setExcluded(tx, on: on) } }
     }
 
     private func open(_ which: Sheet) {

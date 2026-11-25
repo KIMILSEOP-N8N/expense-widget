@@ -10,6 +10,7 @@
 - **카테고리 바꾸기**: 서버 `marks.js` 새 표시 `category`(→ `ledger.categoryRules`), `aggregate.js`가 가게 이름(`merchantKey`)이 같은 결제를 그 카테고리로(`categoryByUser`), 요약에 `categoryOptions`(`categories.js` `CATEGORY_OPTIONS`). 앱: 거래 길게 누르기 → 「카테고리 바꾸기 · 지금 카테고리」 하위 메뉴(지금 것에 ✓, 바꾼 적 있으면 「원래 카테고리로」). 서버가 목록을 안 주면(옛 서버) 메뉴 숨김. 테스트 113개.
 - **올해 합계**: `MonthsScreen` 맨 위 「2026년 지출 · 1–11월」 카드 — 합계, 월평균(끝난 달)·가장 많이·적게(같은 너비 세 칸). 서버가 이미 주는 `monthlyTotals`로 앱에서 계산. 시뮬레이터(라이브 데이터)에서 40,214,946원 확인.
 - **백업**: `backup/backup_ledger.py` + `install_launchagent.sh` — 맥 LaunchAgent 매일 21:00, 라이브 staticData(`ledger`·`smsInbox`)를 비공개 `KIMILSEOP-N8N/expense-widget-backup`에. 첫 백업 커밋(지출 기록 1,994건), 백그라운드 실행·GitHub 인증 확인. 새 비밀값 없이 기존 n8n 키·gh 로그인 사용.
+- 사용자 "반영해" → `--apply`(노드 6개, 백업). 라이브 확인: 요약에 `categoryOptions` 26개, 헨지스에너지 주유 → 생활(categoryByUser) → 원래대로 주유, 합계 그대로, 남은 규칙 0개(흔적 없음), 다른 워크플로우 활성 상태 그대로. 앱 새 빌드는 Xcode Run 대기.
 
 ## 2026-11-26 (이어서) — 1년치 다시 불러온 뒤 확인 · 보증금이 월세로 잡힘
 

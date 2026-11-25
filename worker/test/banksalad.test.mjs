@@ -161,3 +161,14 @@ test('계좌에서 고정비 받는 곳으로 보낸 "이체"(관리비·월세)
   assert.deepEqual(records.map((r) => [r.merchant, r.amount, r.kind, r.category]), [['유탑트윈팰리스입주자', 111400, 'bank', '주거/공과금']]);
   assert.equal(skipped.transfer, 4);
 });
+
+test('같은 집주인에게 보낸 큰돈(보증금 900만원)은 월세로 세지 않고, 매달 60만원은 센다', async () => {
+  const { FIXED_EXPENSES } = await import('../src/categories.js');
+  const landlord = FIXED_EXPENSES.find((f) => f.name === '월세').keywords[0];
+  const { records, transfersOut } = normalizeBanksaladRows([
+    row({ 타입: '이체', 대분류: '이체', 내용: landlord, 금액: -9000000, 결제수단: 'KB종합통장-저축예금' }),
+    row({ 타입: '이체', 대분류: '이체', 내용: landlord, 금액: -600000, 결제수단: 'KB종합통장-저축예금' }),
+  ]);
+  assert.deepEqual(records.map((r) => r.amount), [600000]);
+  assert.deepEqual(transfersOut.map((t) => t.amount), [9000000]);
+});

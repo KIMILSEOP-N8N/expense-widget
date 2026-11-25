@@ -114,7 +114,8 @@ export function categorize(merchant) {
  * (2026-09-15에 실측: 같은 달에 "카카오페이" 10,000원짜리 별개 결제가 있었음)
  */
 export const FIXED_EXPENSES = [
-  { name: '월세', keywords: ['윤옥철'], expectedAmount: 600000 },
+  // amountMax: 같은 집주인에게 보낸 보증금(2026-03-21 900만원)을 월세로 세지 않게 — 2026-11-26 1년치 다시 불러온 뒤 발견
+  { name: '월세', keywords: ['윤옥철'], expectedAmount: 600000, amountMax: 2000000 },
   { name: '관리비', keywords: ['유탑트윈팰리스'], expectedAmount: 115000 },
   { name: '통신비', keywords: ['SK텔레콤', 'SKT'], expectedAmount: 23100 },
   // 뱅크샐러드에선 카카오페이 간편결제 "에스케이텔레콤 (주)" 69,000원으로 보인다(계좌 출금은 64,290원 — 할인·포인트 차이).

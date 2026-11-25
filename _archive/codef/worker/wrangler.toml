@@ -1,0 +1,28 @@
+name = "expense-widget"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+# 매시간 정각에 CODEF를 조회해 요약을 갱신합니다.
+# 더 자주 원하면 "*/30 * * * *" (30분) 등으로 바꾸세요.
+# 주의: CODEF는 조회 건당 과금이므로 주기를 줄이면 비용이 늘어납니다.
+[triggers]
+crons = ["0 * * * *"]
+
+# KV 네임스페이스. id 값은 셋업 3단계에서 만든 뒤 채웁니다.
+[[kv_namespaces]]
+binding = "EXPENSE_KV"
+id = "여기에_KV_NAMESPACE_ID를_붙여넣으세요"
+
+[vars]
+# product = 정식 서비스, demo = 데모, sandbox = 테스트
+# 2026-08-26: 현재 .env 의 키가 데모용이므로 demo 로 맞춰 둠.
+# 정식 키로 바꿀 때 여기도 product 로 함께 바꿀 것 (안 바꾸면 CF-04015 등이 남).
+CODEF_ENV = "demo"
+# 월 예산 (원). 0이면 예산 표시를 끕니다.
+BUDGET = "0"
+
+# 아래 값들은 파일에 적지 말고 `wrangler secret put` 으로 넣습니다:
+#   CODEF_CLIENT_ID
+#   CODEF_CLIENT_SECRET
+#   ACCOUNTS
+#   API_TOKEN

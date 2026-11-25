@@ -1,0 +1,2042 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>지출 위젯 개발기</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&family=Manrope:wght@500;600;700;800&display=swap">
+<style>
+/* 발표용 덱 — 흰 바탕 + 파랑 한 가지로 고정한 밝은 테마(사용자 요청: 흰색/파란색) */
+:root{
+  color-scheme: light;
+  --white:#FFFFFF; --paper:#F6F8FC; --tint:#EEF3FB;
+  --ink:#0A1633; --ink-2:#48557A; --ink-3:#8590AA; --ink-4:#BCC5D6;
+  --line:#E6EBF3; --line-2:#D3DBE8;
+  --blue:#0B4FD1; --blue-2:#2F6DF6; --blue-3:#A9C4FF; --blue-soft:#EBF2FF; --blue-deep:#062F8C;
+  --navy:#0A1633;
+  --display:"Manrope","IBM Plex Sans KR","Apple SD Gothic Neo",system-ui,sans-serif;
+  --sans:"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;
+  --mono:"IBM Plex Mono","SFMono-Regular",Menlo,Consolas,"IBM Plex Sans KR",monospace;
+  --ease:cubic-bezier(.16,1,.3,1);
+  --vbg:#FFFFFF;
+}
+*{box-sizing:border-box}
+html{height:100%}
+body{height:100%;margin:0;background:var(--white);color:var(--ink);font-family:var(--sans);word-break:keep-all;-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit}
+
+/* ── 앱 틀: 무대 + (대사) + 하단 막대 ── */
+.app{position:relative;height:100%;display:flex;flex-direction:column}
+.viewport{position:relative;flex:1;min-height:0;overflow:hidden;background:var(--vbg);transition:background-color .6s ease;touch-action:pan-y}
+.deck{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform:translate(-50%,-50%) scale(.5);transform-origin:50% 50%}
+.rotate-hint{display:none}
+
+.bar{position:relative;flex:none;display:flex;align-items:center;gap:4px;height:52px;padding:0 14px;background:#fff;border-top:1px solid var(--line);font:500 13px/1 var(--sans);color:var(--ink-2);transition:opacity .4s ease}
+.bar .prog{position:absolute;left:0;top:-1px;height:2px;width:0;background:var(--blue);transition:width .5s var(--ease)}
+.bar button{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 11px;border:1px solid transparent;border-radius:10px;background:none;cursor:pointer;color:var(--ink-2);white-space:nowrap}
+.bar button:hover{background:var(--paper);border-color:var(--line)}
+.bar button[aria-pressed="true"]{background:var(--blue-soft);color:var(--blue);border-color:#D3E2FF}
+.bar button svg{width:16px;height:16px}
+.bar kbd{font:500 11px/1 var(--mono);padding:3px 5px;border-radius:5px;border:1px solid var(--line-2);color:var(--ink-3);background:#fff}
+.bar .count{font:500 13px/1 var(--mono);color:var(--ink-3);min-width:74px;text-align:center}
+.bar .count b{color:var(--ink);font-weight:600}
+.bar .ttl{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink-3);padding-left:6px}
+.bar .sep{width:1px;height:20px;background:var(--line);margin:0 4px}
+
+.notes-panel{display:none;flex:none;height:clamp(190px,34vh,360px);border-top:1px solid var(--line);background:var(--paper)}
+.show-notes .notes-panel{display:grid;grid-template-columns:210px 1fr 220px}
+.np-side{padding:20px 22px;display:flex;flex-direction:column;gap:10px;font:500 12px/1.5 var(--mono);color:var(--ink-3);border-right:1px solid var(--line)}
+.np-side b{font:600 15px/1.4 var(--sans);color:var(--ink)}
+.np-timer{font:700 30px/1 var(--display);color:var(--ink);letter-spacing:-.02em;cursor:pointer;background:none;border:0;padding:0;text-align:left;font-variant-numeric:tabular-nums}
+.np-body{padding:20px 30px;overflow:auto;font:400 18px/1.8 var(--sans);color:var(--ink)}
+.np-body p{margin:0 0 .8em;max-width:72ch}
+.np-body b{color:var(--blue);font-weight:600}
+.np-next{padding:20px 22px;border-left:1px solid var(--line);font:500 12px/1.5 var(--mono);color:var(--ink-3)}
+.np-next b{display:block;margin-top:8px;font:600 15px/1.45 var(--sans);color:var(--ink-2)}
+
+.toc{position:absolute;inset:0;z-index:40;background:rgba(255,255,255,.97);overflow:auto;padding:26px 32px 40px}
+.toc-h{display:flex;justify-content:space-between;align-items:center;margin:0 auto 20px;max-width:1200px}
+.toc-h b{font:700 22px/1 var(--sans)}
+.toc-h button{height:36px;padding:0 14px;border-radius:10px;border:1px solid var(--line-2);background:#fff;cursor:pointer}
+.toc-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px;max-width:1200px;margin:0 auto}
+.toc-grid button{display:flex;flex-direction:column;align-items:flex-start;gap:8px;min-height:96px;padding:14px 16px;border-radius:14px;border:1px solid var(--line);background:#fff;text-align:left;cursor:pointer;transition:border-color .2s,transform .2s}
+.toc-grid button:hover{border-color:var(--blue-3);transform:translateY(-2px)}
+.toc-grid button.cur{border-color:var(--blue);box-shadow:0 0 0 3px var(--blue-soft)}
+.toc-grid .t-n{font:600 12px/1 var(--mono);color:var(--ink-3)}
+.toc-grid .t-a{font:500 11px/1 var(--mono);color:var(--blue);letter-spacing:.04em}
+.toc-grid .t-t{font:600 15px/1.4 var(--sans);color:var(--ink)}
+.toc-grid button.dv{background:var(--blue);border-color:var(--blue)}
+.toc-grid button.dv span{color:#fff}
+
+/* 전체 화면: 막대는 무대 위에 떠 있다가 가만히 있으면 숨는다 */
+.fs .bar{position:absolute;left:0;right:0;bottom:0;z-index:30;background:rgba(255,255,255,.94)}
+.fs.idle .bar{opacity:0;pointer-events:none}
+.fs.idle .viewport{cursor:none}
+
+/* ── 슬라이드 공통 ── */
+.slide{position:absolute;inset:0;overflow:hidden;background:var(--white);color:var(--ink);visibility:hidden;opacity:0;transition:opacity .5s ease,visibility 0s linear .5s}
+.slide.on{visibility:visible;opacity:1;transition:opacity .5s ease}
+.slide.tone-blue{background:var(--blue);color:#fff}
+.slide.tone-navy{background:var(--navy);color:#fff}
+.notes{display:none}
+
+.chrome{position:absolute;left:72px;right:72px;top:34px;display:flex;justify-content:space-between;align-items:center;font:500 12px/1 var(--mono);letter-spacing:.06em;color:var(--ink-3);pointer-events:none;z-index:5}
+.chrome .c-l{display:flex;align-items:center;gap:0}
+.chrome .c-l b{font-weight:600;color:var(--ink)}
+.chrome .c-l i{font-style:normal;color:var(--blue)}
+.chrome .c-l i::before{content:"";display:inline-block;width:22px;height:1px;margin:0 12px;background:currentColor;vertical-align:middle;opacity:.45}
+.chrome .c-r b{color:var(--ink);font-weight:600}
+.tone-blue .chrome,.tone-navy .chrome{color:rgba(255,255,255,.55)}
+.tone-blue .chrome b,.tone-navy .chrome b,.tone-blue .chrome i,.tone-navy .chrome i{color:#fff}
+
+.hd{position:absolute;left:72px;right:72px;top:92px;display:flex;flex-direction:column;align-items:flex-start;gap:16px}
+.kicker{font:600 13px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--blue)}
+.h1{margin:0;font:700 88px/1.04 var(--sans);letter-spacing:-.045em}
+.h2{margin:0;font:700 48px/1.16 var(--sans);letter-spacing:-.035em;text-wrap:balance}
+.blue{color:var(--blue)}
+.num{font-family:var(--display);font-weight:800;letter-spacing:-.045em;line-height:.95;font-variant-numeric:tabular-nums;white-space:nowrap}
+.u{font-family:var(--sans);font-weight:500;font-size:.34em;letter-spacing:-.01em;color:var(--ink-3);margin-left:.16em}
+.lab{font:500 16px/1.45 var(--sans);color:var(--ink-3)}
+.pill{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 15px;border-radius:999px;border:1px solid var(--line-2);background:#fff;font:500 15px/1 var(--sans);color:var(--ink-2);white-space:nowrap}
+.pill.blue{background:var(--blue-soft);border-color:#D3E2FF;color:var(--blue)}
+.pill.solid{background:var(--blue);border-color:var(--blue);color:#fff}
+.pill.mono{font-family:var(--mono);font-size:14px}
+.pill.lg{height:44px;padding:0 20px;font-size:18px}
+.pill svg{width:16px;height:16px}
+.node{background:#fff;border:1px solid var(--line-2);border-radius:16px;box-shadow:0 1px 0 rgba(10,22,51,.03),0 14px 28px -20px rgba(10,22,51,.3)}
+.ico{width:34px;height:34px;color:var(--blue)}
+.strike{position:relative;display:inline-block}
+.strike::after{content:"";position:absolute;left:-3%;right:-3%;top:54%;height:max(2px,.08em);background:var(--strike,currentColor);transform-origin:left center;border-radius:2px}
+
+/* ── 폰 틀: 스크린샷(시뮬레이터 1206×2622)에 이미 다이내믹 아일랜드가 있다 ── */
+.phone{--w:280px;--p:calc(var(--w) * .032);--r:calc(var(--w) * .14);position:absolute;width:calc(var(--w) + var(--p) * 2);padding:var(--p);border-radius:calc(var(--r) + var(--p));background:#121A2E;box-shadow:inset 0 0 0 1px rgba(255,255,255,.22),inset 0 0 0 calc(var(--p) * .45) #222C46,0 60px 100px -44px rgba(10,22,51,.5),0 30px 60px -34px rgba(11,79,209,.34)}
+.phone::before{content:"";position:absolute;right:calc(var(--p) * -.4);top:25%;width:calc(var(--p) * .5);height:10%;border-radius:0 3px 3px 0;background:#222C46}
+.scr{position:relative;border-radius:var(--r);overflow:hidden;aspect-ratio:736/1600;background:#F2F2F7}
+.scr > img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;transition:opacity .6s ease,transform .8s var(--ease)}
+.scr::after{content:"";position:absolute;inset:0;background:linear-gradient(118deg,rgba(255,255,255,.16),rgba(255,255,255,0) 36%);pointer-events:none}
+.hl{position:absolute;left:var(--x);top:var(--y);width:var(--hw);height:var(--hh);border-radius:12px;box-shadow:0 0 0 2.5px var(--blue),0 0 0 9px rgba(11,79,209,.16);opacity:0;transition:opacity .35s ease;z-index:2}
+.hl.hot{opacity:1}
+.tap{position:absolute;left:var(--x);top:var(--y);width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:rgba(11,79,209,.3);box-shadow:0 0 0 2px rgba(11,79,209,.5);opacity:0;z-index:3;pointer-events:none}
+.slide.on .tap{animation:tap 3s ease-out infinite;animation-delay:var(--td,1.2s)}
+@keyframes tap{0%{opacity:0;transform:scale(.4)}8%{opacity:1;transform:scale(.7)}34%{opacity:0;transform:scale(1.9)}100%{opacity:0;transform:scale(1.9)}}
+
+/* ── 움직임(들어올 때) — 가만히 있을 때의 모습이 최종 상태 ── */
+@keyframes rise{from{opacity:0;transform:translateY(26px)}}
+@keyframes fade{from{opacity:0}}
+@keyframes pop{from{opacity:0;transform:scale(.9)}}
+@keyframes up{from{opacity:0;transform:translateY(120px)}}
+@keyframes slideL{from{opacity:0;transform:translateX(90px)}}
+@keyframes wipe{from{transform:scaleX(0)}}
+@keyframes wipeY{from{transform:scaleY(0)}}
+@keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes flip{from{opacity:0;transform:perspective(900px) rotateX(-75deg)}}
+@keyframes dim{to{opacity:.42}}
+@keyframes flow{to{stroke-dashoffset:-20}}
+@keyframes hold{from,to{opacity:0}}
+.slide.on .rise{animation:rise .9s var(--ease) both;animation-delay:calc(var(--d,0) * 90ms + 150ms)}
+.slide.on .fade{animation:fade 1s ease both;animation-delay:calc(var(--d,0) * 90ms + 150ms)}
+.slide.on .pop{animation:pop .8s var(--ease) both;animation-delay:calc(var(--d,0) * 90ms + 150ms)}
+.slide.on .up{animation:up 1.2s var(--ease) both;animation-delay:calc(var(--d,0) * 110ms + 100ms)}
+.slide.on .flip{animation:flip .9s var(--ease) both;animation-delay:calc(var(--d,0) * 110ms + 200ms)}
+.slide.on .draw{stroke-dasharray:1;animation:draw 1.7s cubic-bezier(.45,.05,.2,1) both;animation-delay:calc(var(--d,0) * 90ms + 300ms)}
+.slide.on .strike::after{animation:wipe .6s var(--ease) both;animation-delay:var(--sd,1s)}
+.flow{stroke-dasharray:3 7;animation:flow 1.2s linear infinite}
+.slide:not(.on) .flow{animation-play-state:paused}
+
+/* 단계(→ 한 번 더 누르면 나오는 것) */
+[data-step]{transition:opacity .6s var(--ease),transform .7s var(--ease)}
+[data-step]:not(.shown){opacity:0;transform:translateY(16px);pointer-events:none}
+[data-step-out]{transition:opacity .5s ease,transform .6s var(--ease)}
+.gone{opacity:0 !important;pointer-events:none}
+
+@media (prefers-reduced-motion: reduce){
+  .slide,.slide *{animation:none !important;transition:none !important}
+}
+</style>
+<style>
+/* ── 01 표지 ── */
+#s-cover .cv-l{position:absolute;left:72px;top:150px;width:660px;display:flex;flex-direction:column;align-items:flex-start;gap:26px}
+#s-cover .h1{font-size:92px}
+#s-cover .cv-sub{margin:0;font:400 21px/1.55 var(--sans);color:var(--ink-2)}
+#s-cover .cv-chips{display:flex;gap:10px;flex-wrap:wrap}
+#s-cover .cv-by{position:absolute;left:72px;bottom:56px;display:flex;align-items:baseline;gap:18px;font:500 14px/1 var(--sans);color:var(--ink-3)}
+#s-cover .cv-by b{font:700 20px/1 var(--sans);color:var(--ink)}
+#s-cover .cv-stage{position:absolute;left:700px;top:0;width:560px;height:720px;perspective:1700px}
+#s-cover .cv-tilt{position:absolute;left:200px;top:34px;width:310px;height:650px;transform-style:preserve-3d;transform:rotateY(var(--ry,-13deg)) rotateX(var(--rx,4deg));transition:transform .9s var(--ease)}
+#s-cover .cv-tilt .phone{left:0;top:0}
+#s-cover .cv-zoomwrap{position:absolute;left:-168px;top:300px;transform:translateZ(90px);transform-style:preserve-3d}
+#s-cover .cv-zoom{width:230px;height:230px;border-radius:54px;display:grid;place-items:center;background:radial-gradient(120% 90% at 20% 10%,#5B8CFF 0%,rgba(91,140,255,0) 60%),linear-gradient(160deg,#2D64E8,#0B3AA8 70%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.28),0 44px 80px -34px rgba(11,79,209,.7)}
+#s-cover .cv-zoom .num{color:#fff;font-size:41px;text-shadow:0 2px 8px rgba(0,0,0,.28)}
+#s-cover .cv-zoomcap{margin-top:14px;text-align:center;font:500 12px/1.4 var(--mono);color:var(--ink-3);letter-spacing:.04em}
+/* 홈 화면(벽지 + 투명 위젯 + 아이콘 자리) */
+.home .scr{background:radial-gradient(90% 60% at 18% 12%,#5B8CFF 0%,rgba(91,140,255,0) 60%),radial-gradient(80% 60% at 90% 88%,#061E63 0%,rgba(6,30,99,0) 65%),linear-gradient(165deg,#2D64E8 0%,#0B3AA8 55%,#072670 100%)}
+.hs-status{position:relative;display:flex;justify-content:space-between;align-items:center;height:calc(var(--w) * .15);padding:0 calc(var(--w) * .085);color:#fff;font:600 calc(var(--w) * .045)/1 var(--sans)}
+.hs-status svg{height:calc(var(--w) * .038);width:auto}
+.hs-isl{position:absolute;left:50%;top:calc(var(--w) * .035);width:calc(var(--w) * .31);height:calc(var(--w) * .092);transform:translateX(-50%);background:#000;border-radius:999px}
+.hs-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:calc(var(--w) * .085) calc(var(--w) * .06);padding:calc(var(--w) * .07) calc(var(--w) * .07) 0}
+.hs-grid i{position:relative;aspect-ratio:1;border-radius:24%;background:rgba(255,255,255,.17);box-shadow:inset 0 0 0 1px rgba(255,255,255,.2)}
+.hs-grid i::after{content:"";position:absolute;left:20%;right:20%;bottom:-24%;height:6%;border-radius:4px;background:rgba(255,255,255,.34)}
+.hs-grid i:nth-child(3n){background:rgba(255,255,255,.24)}
+.hs-grid i:nth-child(4n+1){background:rgba(255,255,255,.12)}
+.hs-widget{grid-column:span 2;grid-row:span 2;display:grid;place-items:center}
+.hs-widget .num{color:#fff;font-size:calc(var(--w) * .064);text-shadow:0 1px 3px rgba(0,0,0,.45)}
+.hs-dots{position:absolute;left:0;right:0;bottom:calc(var(--w) * .33);display:flex;justify-content:center;gap:6px}
+.hs-dots i{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.4)}
+.hs-dots i:first-child{background:#fff}
+.hs-dock{position:absolute;left:calc(var(--w) * .04);right:calc(var(--w) * .04);bottom:calc(var(--w) * .04);height:calc(var(--w) * .25);border-radius:calc(var(--w) * .11);background:rgba(255,255,255,.2);display:grid;grid-template-columns:repeat(4,1fr);align-items:center;gap:calc(var(--w) * .06);padding:0 calc(var(--w) * .05)}
+.hs-dock i{aspect-ratio:1;border-radius:24%;background:rgba(255,255,255,.3)}
+
+/* ── 02 지금 ── */
+#s-now .nw-l{position:absolute;left:72px;top:150px;width:540px;display:flex;flex-direction:column;align-items:flex-start;gap:18px}
+#s-now .nw-hero{margin-top:34px;display:flex;flex-direction:column;gap:14px}
+#s-now .nw-hero .num{font-size:104px}
+#s-now .nw-grid{position:absolute;left:676px;right:72px;top:144px;display:grid;grid-template-columns:1fr 1fr;column-gap:44px}
+#s-now .st{padding:22px 0 26px;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:12px}
+#s-now .st .num{font-size:62px}
+#s-now .st .lab{font-size:15px}
+
+/* ── 03 네 막 ── */
+#s-acts .acts{position:absolute;left:72px;right:72px;top:250px;height:320px;display:grid;grid-template-columns:repeat(5,1fr)}
+#s-acts .ax-line{position:absolute;left:0;right:0;top:162px;height:2px;background:var(--line)}
+#s-acts .ax-line i{position:absolute;inset:0;background:var(--blue);transform-origin:left}
+.slide.on#s-acts .ax-line i{animation:wipe 1.8s var(--ease) .3s both}
+#s-acts .ax{position:relative;display:flex;flex-direction:column;align-items:flex-start;padding-right:18px}
+#s-acts .ax-no{height:130px;display:flex;align-items:flex-end;font-size:96px}
+#s-acts .ax-no small{font:700 .34em/1 var(--sans);margin-left:.08em;letter-spacing:0}
+#s-acts .ax-dot{width:18px;height:18px;border-radius:50%;background:#fff;border:3px solid var(--blue);margin:24px 0 26px}
+#s-acts .ax b{font:700 25px/1.3 var(--sans);letter-spacing:-.02em}
+#s-acts .ax span{margin-top:10px;font:500 14px/1.4 var(--mono);color:var(--ink-3)}
+#s-acts .ax.turn .ax-no{color:var(--blue)}
+#s-acts .ax.turn .ax-dot{background:var(--blue)}
+
+/* ── 04 요구사항 ── */
+#s-need .nd-q{position:absolute;left:72px;top:156px;width:680px}
+#s-need .nd-quote{margin:30px 0 0;font:700 68px/1.2 var(--sans);letter-spacing:-.045em}
+#s-need .nd-quote em{font-style:normal;color:var(--blue)}
+#s-need .nd-spec{position:absolute;right:72px;top:170px;width:390px;margin:0}
+#s-need .nd-spec div{display:grid;grid-template-columns:96px 1fr;align-items:baseline;padding:24px 0;border-top:1px solid var(--line)}
+#s-need .nd-spec div:last-child{border-bottom:1px solid var(--line)}
+#s-need dt{font:500 13px/1 var(--mono);letter-spacing:.12em;color:var(--ink-3)}
+#s-need dd{margin:0;font:700 32px/1.2 var(--sans);letter-spacing:-.025em}
+
+/* ── 막 구분 ── */
+.divider .dv-no{position:absolute;right:26px;bottom:-120px;font-family:var(--display);font-weight:800;font-size:560px;line-height:1;letter-spacing:-.07em;color:transparent;-webkit-text-stroke:2px rgba(255,255,255,.34)}
+.slide.on.divider .dv-no{animation:slideL 1.5s var(--ease) both}
+.divider .dv-txt{position:absolute;left:72px;bottom:112px;display:flex;flex-direction:column;align-items:flex-start;gap:20px;max-width:780px}
+.divider .kicker{color:rgba(255,255,255,.78)}
+.divider .dv-title{margin:0;font:700 108px/1.02 var(--sans);letter-spacing:-.05em;color:#fff}
+.divider .dv-sub{margin:0;font:400 25px/1.5 var(--sans);color:rgba(255,255,255,.8)}
+
+/* ── 06 경로 ── */
+#s-routes .rt-row{position:absolute;left:72px;right:72px;top:292px;display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+#s-routes .rt{position:relative;height:262px;padding:26px 24px;border-radius:22px;border:1px solid var(--line-2);background:#fff;display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+#s-routes .rt-n{font:600 13px/1 var(--mono);color:var(--ink-3)}
+#s-routes .rt b{margin-top:4px;font:700 25px/1.3 var(--sans);letter-spacing:-.02em;--strike:var(--ink-2)}
+#s-routes .rt p{margin:0;font:400 17px/1.5 var(--sans);color:var(--ink-2)}
+#s-routes .rt .pill{margin-top:auto}
+#s-routes .rt.yes{background:var(--blue);border-color:var(--blue);color:#fff;box-shadow:0 34px 60px -30px rgba(11,79,209,.6)}
+#s-routes .rt.yes .rt-n,#s-routes .rt.yes p{color:rgba(255,255,255,.78)}
+#s-routes .rt.yes .pill{background:#fff;border-color:#fff;color:var(--blue)}
+.slide.on#s-routes .rt.no{animation:rise .9s var(--ease) both,dim .7s ease forwards;animation-delay:calc(var(--d) * 90ms + 150ms),1.8s}
+#s-routes .rt-later{position:absolute;right:18px;top:20px}
+#s-routes .rt-why{position:absolute;left:72px;right:72px;top:574px;display:flex;align-items:center;gap:16px;padding:13px 22px;border-radius:16px;background:var(--blue-soft);font:600 20px/1.4 var(--sans);letter-spacing:-.02em;color:var(--ink)}
+#s-routes .rt-why.cost{top:636px}
+#s-routes .rt-why b{min-width:84px}
+#s-routes .rt-why b{flex:none;font:600 13px/1 var(--mono);letter-spacing:.1em;color:var(--blue)}
+#s-routes .rt-foot{position:absolute;left:24px;right:0;top:calc(100% + 16px);font:500 15px/1.4 var(--sans);color:var(--ink-3)}
+
+/* ── 07 느린 일 / 빠른 일 ── */
+#s-split .sp{position:absolute;left:72px;right:72px;top:262px;height:120px;z-index:2}
+#s-split .sp > svg{position:absolute;inset:0;overflow:visible}
+#s-split .sp .nd{position:absolute;top:30px;height:62px;display:flex;align-items:center;justify-content:center;font:600 19px/1 var(--sans)}
+#s-split .sp .cache{background:var(--blue);border-color:var(--blue);color:#fff;border-radius:999px}
+#s-split .sp-cap{position:absolute;top:-16px;font:600 13px/1 var(--mono);letter-spacing:.1em;color:var(--ink-3)}
+#s-split .sp-div{position:absolute;left:842px;top:222px;bottom:48px;border-left:1.5px dashed var(--line-2)}
+#s-split .sp-n{position:absolute;top:432px;display:flex;flex-direction:column;gap:14px}
+#s-split .sp-n .num{font-size:124px}
+#s-split .sp-n.fast .num{color:var(--blue)}
+
+/* ── 08 resCancelYN ── */
+#s-cancel .cc-f{position:absolute;left:72px;top:246px;display:flex;align-items:center;gap:22px}
+#s-cancel .cc-f code{font:600 46px/1 var(--mono);color:var(--ink);letter-spacing:-.02em}
+#s-cancel .cc-yn{font:600 30px/1 var(--mono);color:var(--ink-3);padding:10px 16px;border:1px dashed var(--line-2);border-radius:12px;--strike:var(--blue)}
+#s-cancel .cc-row{position:absolute;left:72px;right:72px;top:352px;display:grid;grid-template-columns:repeat(4,1fr);gap:20px}
+#s-cancel .cc-t{height:222px;border-radius:22px;border:1px solid var(--line-2);padding:26px;display:flex;flex-direction:column;align-items:flex-start;gap:10px;background:#fff;transform-origin:50% 0}
+#s-cancel .cc-t .num{font-size:100px}
+#s-cancel .cc-t b{font:700 26px/1.2 var(--sans)}
+#s-cancel .cc-t small{margin-top:auto;font:600 15px/1.4 var(--sans);color:var(--blue)}
+#s-cancel .cc-t.warm{background:var(--blue-soft);border-color:#D3E2FF}
+#s-cancel .cc-t.hot{background:var(--blue);border-color:var(--blue);color:#fff}
+#s-cancel .cc-t.hot small{color:#fff}
+
+/* ── 09 첫 라이브(영수증) ── */
+#s-live .lv-l{position:absolute;left:72px;top:176px;width:640px;display:flex;flex-direction:column;align-items:flex-start;gap:22px}
+#s-live .lv-big .num{font-size:118px}
+#s-live .lv-cnt{display:flex;align-items:center;gap:18px;margin-top:22px}
+#s-live .lv-cnt .num{font-size:58px}
+#s-live .lv-cnt .from{color:var(--ink-4)}
+#s-live .lv-cnt svg{width:34px;height:34px;color:var(--ink-3)}
+#s-live .rc-wrap{position:absolute;right:120px;top:74px;width:372px}
+#s-live .rc-slot{position:relative;z-index:2;height:16px;border-radius:9px;background:var(--navy);box-shadow:0 8px 16px -8px rgba(10,22,51,.6)}
+#s-live .rc-clip{overflow:hidden;margin:-8px 14px 0;padding:0 14px 34px}
+#s-live .rc{position:relative;background:#fff;padding:34px 26px 26px;font:500 16px/1.7 var(--mono);color:var(--ink);box-shadow:0 22px 40px -26px rgba(10,22,51,.4);border:1px solid var(--line);border-bottom:0}
+.slide.on#s-live .rc{animation:print 2.4s cubic-bezier(.3,.7,.2,1) .3s both}
+@keyframes print{from{transform:translateY(-102%)}}
+#s-live .rc-h{display:flex;justify-content:space-between;padding-bottom:14px;margin-bottom:12px;border-bottom:1.5px dashed var(--line-2);font-size:14px;color:var(--ink-3)}
+#s-live .rc-h b{color:var(--ink);font-weight:600}
+#s-live .rc-row{display:flex;align-items:baseline;gap:8px}
+#s-live .rc-row i{flex:1;border-bottom:1.5px dotted var(--ink-4)}
+#s-live .rc-sum{display:flex;justify-content:space-between;align-items:baseline;margin-top:14px;padding-top:14px;border-top:1.5px dashed var(--line-2)}
+#s-live .rc-sum b{font:800 30px/1 var(--display);letter-spacing:-.03em;color:var(--blue)}
+#s-live .rc-bar{height:44px;margin:22px 0 8px;background:repeating-linear-gradient(90deg,var(--ink) 0 2px,transparent 2px 5px,var(--ink) 5px 6px,transparent 6px 9px,var(--ink) 9px 12px,transparent 12px 14px)}
+#s-live .rc-f{text-align:center;font-size:12px;color:var(--ink-3);letter-spacing:.1em}
+#s-live .rc-edge{position:absolute;left:0;right:0;bottom:-14px;height:14px;background:linear-gradient(135deg,#fff 50%,transparent 50%) 0 0/14px 14px,linear-gradient(-135deg,#fff 50%,transparent 50%) 0 0/14px 14px;filter:drop-shadow(0 1px 0 var(--line))}
+
+/* ── 10 타임라인 ── */
+#s-month .tl{position:absolute;left:72px;right:72px;top:224px;height:380px}
+#s-month .tl-line{position:absolute;left:100px;right:44px;top:190px;height:2px;background:var(--line)}
+#s-month .tl-line i{position:absolute;inset:0;background:var(--blue);transform-origin:left}
+.slide.on#s-month .tl-line i{animation:wipe 3.6s linear .5s both}
+#s-month .tl-run{position:absolute;top:183px;left:1092px;width:16px;height:16px;margin-left:-8px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 7px rgba(11,79,209,.16);z-index:2}
+.slide.on#s-month .tl-run{animation:run 3.6s linear .5s both}
+@keyframes run{from{left:100px}}
+#s-month .stp{position:absolute;left:calc(100px + var(--i) * 124px);top:0;bottom:0;width:0}
+#s-month .stp .dot{position:absolute;left:-8px;top:183px;width:16px;height:16px;border-radius:50%;background:var(--blue);border:2px solid var(--blue)}
+.slide.on#s-month .stp .dot{animation:greydot calc(var(--i) * 400ms + 500ms) steps(1) backwards}
+@keyframes greydot{from,to{background:#fff;border-color:var(--ink-4)}}
+#s-month .stp .lbl{position:absolute;left:-110px;width:220px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px}
+#s-month .stp.up .lbl{bottom:calc(380px - 160px)}
+#s-month .stp.dn .lbl{top:222px}
+#s-month .stp b{font:600 15px/1 var(--mono);color:var(--blue)}
+#s-month .stp span{font:600 18px/1.35 var(--sans);color:var(--ink)}
+#s-month .stp.key .dot{left:-12px;top:179px;width:24px;height:24px;box-shadow:0 0 0 6px var(--blue-soft)}
+#s-month .stp.key span{padding:7px 12px;border-radius:10px;background:var(--blue);color:#fff}
+
+/* ── 11 문서 세 개 ── */
+#s-docs .dc-l{position:absolute;left:72px;top:176px;width:420px;display:flex;flex-direction:column;gap:16px}
+#s-docs .dc-l .num{font-size:230px}
+#s-docs .dc-l .u{font-size:.2em}
+#s-docs .dc-fan{position:absolute;left:490px;top:150px;width:700px;height:420px}
+#s-docs .dc{position:absolute;left:235px;top:14px;width:230px;height:350px;padding:26px 24px;border-radius:18px;background:#fff;border:1px solid var(--line-2);box-shadow:0 34px 60px -32px rgba(10,22,51,.38);transform:translateX(var(--x)) rotate(var(--r));display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+#s-docs .dc.mid{z-index:2}
+.slide.on#s-docs .dc{animation:fan 1.1s var(--ease) both;animation-delay:calc(var(--d) * 130ms + 250ms)}
+@keyframes fan{from{opacity:0;transform:translateY(46px) rotate(0)}}
+#s-docs .dc .mono{font:600 15px/1 var(--mono);color:var(--blue)}
+#s-docs .dc b{font:700 29px/1.2 var(--sans);letter-spacing:-.03em}
+#s-docs .dc small{font:500 14px/1.45 var(--sans);color:var(--ink-3)}
+#s-docs .dc .lines{margin-top:auto;align-self:stretch;display:grid;gap:10px}
+#s-docs .dc .lines i{height:6px;border-radius:3px;background:var(--line)}
+#s-docs .dc .lines i:nth-child(2){width:84%}
+#s-docs .dc .lines i:nth-child(3){width:62%}
+#s-docs .dc .lines i:nth-child(4){width:90%;background:var(--blue-soft)}
+#s-docs .dc-q{position:absolute;left:72px;bottom:62px}
+
+/* ── 12 80만원 ── */
+#s-800 .k8{position:absolute;left:72px;top:176px;display:flex;flex-direction:column;align-items:flex-start;gap:30px}
+#s-800 .kicker{color:var(--blue-3)}
+#s-800 .num{font-size:232px;color:#fff;letter-spacing:-.055em}
+#s-800 .num .u{color:rgba(255,255,255,.55);font-size:.2em}
+#s-800 .k8-s{font:700 46px/1.2 var(--sans);color:var(--blue-3);letter-spacing:-.03em}
+
+/* ── 13 1,500원 ── */
+#s-1500 .k15{position:absolute;left:72px;right:72px;top:210px;display:grid;grid-template-columns:auto auto 1fr;align-items:center;gap:48px}
+#s-1500 .k15 .lab{display:block;margin-bottom:16px;font:600 14px/1 var(--mono);letter-spacing:.1em;color:var(--ink-3)}
+#s-1500 .k15-a .num{font-size:78px;color:var(--ink-4);--strike:var(--ink-2)}
+#s-1500 .k15-arrow svg{width:64px;height:64px;color:var(--blue)}
+#s-1500 .k15-b .num{font-size:156px}
+#s-1500 .k15-b .lab{color:var(--blue)}
+#s-1500 .k15-chips{display:flex;gap:8px;margin-top:22px}
+#s-1500 .k15-flip{position:absolute;left:72px;right:72px;bottom:74px;display:flex;align-items:center;gap:16px;padding-top:28px;border-top:1px solid var(--line);font:700 26px/1 var(--sans)}
+#s-1500 .k15-flip .lab{font:600 14px/1 var(--mono);letter-spacing:.1em;color:var(--ink-3);margin-right:8px}
+#s-1500 .k15-flip s{text-decoration:none;color:var(--ink-4);--strike:var(--ink-2)}
+#s-1500 .k15-flip .pill.blue{margin-left:auto}
+</style>
+<style>
+/* ── 15 두 층 ── */
+#s-layers .ly{position:absolute;left:72px;top:196px;width:1136px;height:440px}
+#s-layers .ly > svg{position:absolute;inset:0;overflow:visible}
+#s-layers .ly .nd{position:absolute;width:150px;height:72px;padding:0 16px;display:flex;flex-direction:column;justify-content:center;gap:6px}
+#s-layers .ly .nd b{font:700 18px/1.1 var(--sans)}
+#s-layers .ly .nd small{font:500 13px/1.2 var(--sans);color:var(--ink-3)}
+#s-layers .ly .lane{position:absolute;left:0;font:600 13px/1 var(--mono);letter-spacing:.1em;color:var(--blue)}
+#s-layers .ly .lane span{color:var(--ink-3);letter-spacing:.02em;font-weight:500}
+#s-layers .ly .mg{position:absolute;left:754px;top:154px;width:92px;height:92px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font:700 17px/1 var(--sans);box-shadow:0 18px 36px -16px rgba(11,79,209,.6)}
+#s-layers .ly .out{position:absolute;left:900px;top:164px;width:236px;height:72px;padding:0 20px;display:flex;flex-direction:column;justify-content:center;gap:6px;border-color:var(--blue)}
+#s-layers .ly .out b{font:700 19px/1.1 var(--sans)}
+#s-layers .ly .out small{font:500 13px/1 var(--mono);color:var(--blue)}
+#s-layers .ly-cap{position:absolute;left:0;top:398px}
+
+/* ── 16 메일 → 원장 ── */
+#s-mail .ml-row{position:absolute;left:72px;right:72px;top:214px;display:grid;grid-template-columns:repeat(4,248px);justify-content:space-between}
+#s-mail .ml{position:relative;height:196px;padding:24px;border-radius:20px;display:flex;flex-direction:column;align-items:flex-start;gap:10px}
+#s-mail .ml .mono{font:600 12px/1 var(--mono);color:var(--ink-3);letter-spacing:.1em}
+#s-mail .ml b{margin-top:auto;font:700 24px/1.2 var(--sans);letter-spacing:-.02em}
+#s-mail .ml small{font:500 15px/1.35 var(--sans);color:var(--ink-3)}
+#s-mail .ml + .ml::before{content:"";position:absolute;left:-40px;top:50%;width:24px;height:24px;margin-top:-12px;background:no-repeat center/24px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230B4FD1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14M13 6l6 6-6 6'/%3E%3C/svg%3E")}
+.slide.on#s-mail .ml{animation:rise .9s var(--ease) both,litcard .5s ease forwards;animation-delay:calc(var(--d) * 90ms + 150ms),calc(var(--d) * 420ms + 900ms)}
+@keyframes litcard{to{border-color:var(--blue);box-shadow:0 0 0 4px var(--blue-soft),0 14px 28px -20px rgba(10,22,51,.3)}}
+#s-mail .ml-b{position:absolute;left:72px;right:72px;top:470px;display:flex;justify-content:space-between;align-items:flex-end}
+#s-mail .ml-file{display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+#s-mail .ml-file code{font:500 19px/1 var(--mono);padding:14px 18px;border-radius:12px;background:var(--paper);border:1px solid var(--line)}
+#s-mail .ml-file code em{font-style:normal;color:var(--blue);background:var(--blue-soft);border-radius:4px;padding:1px 3px}
+#s-mail .ml-t{text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:12px}
+#s-mail .ml-t .num{font-size:116px;color:var(--blue)}
+
+/* ── 17 이체 빼고 ── */
+#s-xfer .xf{position:absolute;left:72px;top:238px;width:600px;height:300px}
+#s-xfer .xf .c{position:absolute;top:40px;width:128px;height:128px;border-radius:50%;display:grid;place-items:center;font:700 22px/1 var(--sans);background:var(--paper);border:1px solid var(--line-2)}
+#s-xfer .xf .c.shop{background:var(--blue);border-color:var(--blue);color:#fff}
+#s-xfer .xf > svg{position:absolute;inset:0;overflow:visible}
+#s-xfer .xf .al{position:absolute;top:186px;width:170px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px}
+#s-xfer .xf .al b{font:700 20px/1 var(--sans)}
+#s-xfer .xf .al span{font:500 14px/1 var(--mono)}
+#s-xfer .xf .al.no b{color:var(--ink-4);--strike:var(--ink-3)}
+#s-xfer .xf .al.no span{color:var(--ink-3)}
+#s-xfer .xf .al.yes b,#s-xfer .xf .al.yes span{color:var(--blue)}
+#s-xfer .xn{position:absolute;left:760px;right:72px;top:176px;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+#s-xfer .xn .r{display:flex;align-items:baseline;gap:14px}
+#s-xfer .xn .num{font-size:64px}
+#s-xfer .xn .dn{width:22px;height:30px;margin-left:18px;color:var(--ink-4)}
+#s-xfer .xn .r.big .num{font-size:88px;color:var(--blue)}
+#s-xfer .xn .pill{margin-top:16px}
+
+/* ── 18 문자 모양 ── */
+.bubble-wrap{position:absolute}
+.bubble{position:relative;display:inline-flex;flex-direction:column;padding:18px 22px;border-radius:24px;background:#E9E9EB;color:#111;font:400 21px/1.56 var(--sans);letter-spacing:-.01em;transform-origin:0 100%}
+.bubble::before{content:"";position:absolute;left:-7px;bottom:0;width:22px;height:22px;background:#E9E9EB;border-bottom-right-radius:16px 14px;clip-path:polygon(0 100%,100% 0,100% 100%)}
+.bubble .ln{display:block;white-space:nowrap;border-radius:6px;padding:0 4px;margin:0 -4px}
+.bubble-meta{margin:0 0 10px 6px;font:500 13px/1 var(--sans);color:var(--ink-3)}
+.typing{position:absolute;left:0;top:26px;display:flex;gap:6px;padding:16px 20px;border-radius:22px;background:#E9E9EB;opacity:0}
+.typing i{width:9px;height:9px;border-radius:50%;background:#9A9AA0}
+.slide.on .typing{animation:typing 1.1s ease .2s}
+.slide.on .typing i{animation:bob .6s ease-in-out infinite alternate}
+.slide.on .typing i:nth-child(2){animation-delay:.15s}
+.slide.on .typing i:nth-child(3){animation-delay:.3s}
+@keyframes typing{0%{opacity:0}15%{opacity:1}85%{opacity:1}100%{opacity:0}}
+@keyframes bob{to{transform:translateY(-4px);opacity:.55}}
+.slide.on .bubble.late{animation:pop .7s var(--ease) 1.25s both}
+.sweep{background:linear-gradient(var(--blue-soft),var(--blue-soft)) no-repeat 0 0/100% 100%;color:var(--blue);font-weight:600}
+.slide.on .sweep{animation:sweep .7s var(--ease) both;animation-delay:var(--sd,1.4s)}
+@keyframes sweep{from{background-size:0% 100%}}
+#s-sms .bubble-wrap{left:72px;top:212px}
+#s-sms .bubble .skip{color:#8E8E93;--strike:var(--ink-2)}
+#s-sms .ann{position:absolute;left:calc(100% + 18px);display:flex;align-items:center;gap:10px;white-space:nowrap}
+#s-sms .ann::before{content:"";width:28px;height:1.5px;background:var(--line-2)}
+#s-sms .sm-r{position:absolute;left:780px;right:72px;top:200px;display:flex;flex-direction:column;align-items:flex-start;gap:14px}
+#s-sms .sm-r .num{font-size:180px}
+#s-sms .sm-r .u{font-size:.24em}
+#s-sms .sm-rules{position:absolute;left:780px;right:72px;top:470px;display:grid;grid-template-columns:1fr;gap:10px}
+#s-sms .sm-rules .pill{justify-content:flex-start}
+#s-sms .sm-rules .pill b{color:var(--ink);font-weight:600}
+
+/* ── 19 AI는 필드만 ── */
+#s-ai .ai{position:absolute;left:72px;top:238px;width:1136px;height:340px}
+#s-ai .ai > svg{position:absolute;inset:0;overflow:visible}
+#s-ai .ai .nd{position:absolute;top:0;height:92px;padding:0 22px;display:flex;flex-direction:column;justify-content:center;gap:7px}
+#s-ai .ai .nd b{font:700 21px/1.1 var(--sans)}
+#s-ai .ai .nd small{font:500 13px/1.2 var(--mono);color:var(--ink-3)}
+#s-ai .ai .nd.judge{background:var(--blue);border-color:var(--blue);color:#fff}
+#s-ai .ai .nd.judge small{color:rgba(255,255,255,.75)}
+#s-ai .ai .only{position:absolute;top:-14px;font:600 13px/1 var(--mono);color:var(--blue);letter-spacing:.04em}
+#s-ai .ai .fields{position:absolute;top:118px;display:flex;flex-wrap:wrap;gap:8px}
+#s-ai .ai .checks{position:absolute;top:118px;display:flex;flex-direction:column;gap:10px}
+#s-ai .ai .ck{display:flex;align-items:center;gap:12px;height:46px;padding:0 16px;border-radius:12px;background:var(--blue-soft);font:600 17px/1 var(--sans);color:var(--ink)}
+#s-ai .ai .ck svg{width:20px;height:20px;color:var(--blue)}
+#s-ai .ai-cost{position:absolute;left:72px;bottom:64px}
+
+/* ── 20 해외결제 ── */
+#s-fx .bubble-wrap{left:72px;top:200px}
+#s-fx .fx-r{position:absolute;left:640px;right:72px;top:222px;display:flex;flex-direction:column;align-items:flex-start;gap:16px}
+#s-fx .fx-usd{font:600 40px/1 var(--mono);color:var(--ink-2)}
+#s-fx .fx-usd svg{width:30px;height:30px;vertical-align:-4px;margin:0 12px;color:var(--blue)}
+#s-fx .fx-krw{display:flex;align-items:center;gap:20px}
+#s-fx .fx-krw .num{font-size:128px}
+#s-fx .fx-rate{font:500 17px/1.4 var(--mono);color:var(--ink-3)}
+#s-fx .fx-fun{position:absolute;left:640px;bottom:70px}
+
+/* ── 21 두 원장 ── */
+#s-merge .mg{position:absolute;left:72px;top:210px;width:1136px;height:300px}
+#s-merge .mg > svg{position:absolute;inset:0;overflow:visible}
+#s-merge .card{position:absolute;top:0;width:400px;border-radius:20px;border:1px solid var(--line-2);background:#fff;overflow:hidden}
+#s-merge .card h4{margin:0;height:46px;display:flex;align-items:center;justify-content:space-between;padding:0 20px;background:var(--paper);border-bottom:1px solid var(--line);font:600 13px/1 var(--mono);letter-spacing:.1em;color:var(--ink-2)}
+#s-merge .card h4 span{color:var(--ink-3);font-weight:500;letter-spacing:.02em}
+#s-merge .row{position:relative;height:62px;display:flex;align-items:center;gap:14px;padding:0 20px;border-bottom:1px solid var(--line);font:500 17px/1 var(--sans)}
+#s-merge .row:last-child{border-bottom:0}
+#s-merge .row .d{font:500 14px/1 var(--mono);color:var(--ink-3);width:58px}
+#s-merge .row .a{margin-left:auto;font:700 20px/1 var(--display);letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+#s-merge .row.empty{color:var(--ink-4)}
+#s-merge .row .tag{position:absolute;right:-10px;top:50%;transform:translate(100%,-50%)}
+.slide.on#s-merge .row.drop{animation:dim .6s ease forwards;animation-delay:calc(var(--d) * 250ms + 1.9s)}
+#s-merge .row.keep{background:var(--blue-soft)}
+#s-merge .row.keep .a{color:var(--blue)}
+#s-merge .mlab{position:absolute;transform:translate(-50%,-50%);font:600 13px/1 var(--mono);color:var(--blue);background:#fff;padding:4px 8px;border-radius:6px;white-space:nowrap}
+#s-merge .mg-b{position:absolute;left:72px;right:72px;bottom:62px;display:flex;gap:10px;flex-wrap:wrap}
+
+/* ── 22 정본 하나 ── */
+#s-gen .gn{position:absolute;left:72px;top:236px;width:1136px;height:420px}
+#s-gen .gn > svg{position:absolute;inset:0;overflow:visible}
+#s-gen .md{position:absolute;left:0;width:250px;height:40px;display:flex;align-items:center;padding:0 16px;border-radius:12px;font:500 16px/1 var(--mono)}
+#s-gen .md::after{content:"";margin-left:auto;width:8px;height:8px;border-radius:50%;background:var(--blue)}
+#s-gen .sc{position:absolute;left:440px;top:104px;width:260px;height:196px;padding:22px 22px;border-radius:20px;background:var(--navy);color:#fff;display:flex;flex-direction:column;gap:12px;box-shadow:0 30px 60px -30px rgba(10,22,51,.6)}
+#s-gen .sc code{font:600 15px/1.3 var(--mono);color:var(--blue-3)}
+#s-gen .sc .ck{display:flex;align-items:center;gap:10px;font:500 15px/1 var(--sans);color:rgba(255,255,255,.88)}
+#s-gen .sc .ck svg{width:18px;height:18px;color:var(--blue-3)}
+#s-gen .tests{position:absolute;left:440px;top:322px;width:260px;justify-content:center}
+#s-gen .nn{position:absolute;left:890px;width:246px;height:36px;display:flex;align-items:center;padding:0 14px;border-radius:10px;font:600 15px/1 var(--sans);background:var(--blue-soft);border:1px solid #D3E2FF;color:var(--ink)}
+#s-gen .gcap{position:absolute;top:-30px;font:600 12px/1 var(--mono);letter-spacing:.1em;color:var(--ink-3)}
+
+/* ── 23 입구 ── */
+#s-hooks .hk{position:absolute;left:72px;top:212px;width:640px}
+#s-hooks .hk-r{display:flex;align-items:center;gap:16px;height:70px;border-top:1px solid var(--line)}
+#s-hooks .hk-r:last-child{border-bottom:1px solid var(--line)}
+#s-hooks .hk-r .m{width:64px;height:28px;display:grid;place-items:center;border-radius:8px;font:600 13px/1 var(--mono);border:1px solid var(--blue);color:var(--blue)}
+#s-hooks .hk-r .m.get{background:var(--blue);color:#fff}
+#s-hooks .hk-r code{font:500 20px/1 var(--mono);color:var(--ink)}
+#s-hooks .hk-r > span:last-child{margin-left:auto;font:500 16px/1 var(--sans);color:var(--ink-3)}
+#s-hooks .ch{position:absolute;left:820px;top:196px;width:388px;height:420px}
+#s-hooks .ch > svg{position:absolute;inset:0;overflow:visible}
+#s-hooks .ch .nd{position:absolute;left:0;width:210px;height:52px;display:flex;align-items:center;justify-content:center;font:600 18px/1 var(--sans)}
+#s-hooks .ch .nd.gate{background:var(--blue);border-color:var(--blue);color:#fff}
+#s-hooks .ch .deny{position:absolute;left:280px;height:52px;width:108px;display:grid;place-items:center;border-radius:14px;border:1.5px dashed var(--line-2);font:700 22px/1 var(--display);color:var(--ink-3)}
+
+/* ── 24 계약 ── */
+#s-json .js{position:absolute;left:72px;top:206px;width:640px;padding:22px 0;border-radius:20px;background:var(--paper);border:1px solid var(--line);font:500 19px/1.72 var(--mono);color:var(--ink-3)}
+#s-json .js .ln{display:block;white-space:pre;padding:0 26px;border-left:3px solid transparent;transition:background-color .3s,border-color .3s}
+#s-json .js .k{color:var(--ink)}
+#s-json .js .v{color:var(--blue)}
+#s-json .js .ln.hot{background:var(--blue-soft);border-left-color:var(--blue)}
+#s-json .js-b{position:absolute;left:72px;bottom:44px;display:flex;gap:10px}
+#s-json .phone{left:836px;top:96px}
+</style>
+<style>
+/* ── 26 화면 한눈에 ── */
+#s-screens .scr-set{position:absolute;inset:0}
+#s-screens .sw{position:absolute;transition:transform .5s var(--ease)}
+#s-screens .sw .phone{position:relative}
+#s-screens .sw .pill{position:absolute;left:50%;top:-50px;transform:translateX(-50%)}
+#s-screens .sw:hover{transform:translateY(-16px) rotate(0deg) !important;z-index:9}
+#s-screens .sw.c{z-index:5}
+
+/* ── 27 누적 그래프 ── */
+#s-curve .cv-h{position:absolute;left:72px;top:96px;display:flex;flex-direction:column;align-items:flex-start;gap:14px}
+#s-curve .cv-h .num{font-size:84px;color:var(--blue)}
+#s-curve .cv-h .num .sg{margin-right:.04em}
+#s-curve .legend{position:absolute;right:72px;top:104px;display:flex;gap:18px;font:500 14px/1 var(--sans);color:var(--ink-2)}
+#s-curve .legend span{display:flex;align-items:center;gap:8px}
+#s-curve .legend i{width:26px;height:0;border-top:3px solid var(--ink)}
+#s-curve .legend i.g{border-top-color:var(--ink-4)}
+#s-curve .legend i.b{border-top:2px dashed var(--blue)}
+#s-curve .chart{position:absolute;left:72px;top:300px;width:1136px;height:330px;cursor:crosshair}
+#s-curve .chart svg{display:block;width:100%;height:100%;overflow:visible}
+.ax-t{font:500 13px var(--mono);fill:var(--ink-3)}
+.grid-l{stroke:var(--line);stroke-width:1}
+.tip rect{fill:#fff;stroke:var(--line-2)}
+.tip text{font:500 13px var(--sans);fill:var(--ink-2)}
+.tip .t1{font:700 14px var(--mono);fill:var(--ink)}
+.tip .tb{fill:var(--blue);font-weight:700}
+
+/* ── 28 캘린더 ── */
+#s-cal .cal{position:absolute;left:72px;top:258px;width:560px}
+#s-cal .cal-w{display:grid;grid-template-columns:repeat(7,1fr);gap:7px;margin-bottom:10px;font:600 13px/1 var(--sans);color:var(--ink-3);text-align:center}
+#s-cal .cal-w span:first-child{color:#D9534F}
+#s-cal .cal-w span:last-child{color:var(--blue)}
+#s-cal .cal-g{display:grid;grid-template-columns:repeat(7,1fr);gap:7px}
+#s-cal .cell{position:relative;height:60px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;background:var(--c,#EEF3FB);color:var(--t,var(--ink))}
+#s-cal .cell b{font:700 15px/1 var(--sans)}
+#s-cal .cell small{font:500 11px/1 var(--mono);opacity:.85}
+#s-cal .cell.fut{background:#fff;border:1.5px dashed var(--line-2);color:var(--ink-4)}
+#s-cal .cell.today{box-shadow:0 0 0 2.5px var(--blue)}
+#s-cal .cell.blank{background:none}
+.slide.on#s-cal .cell{animation:pop .5s var(--ease) both;animation-delay:calc(var(--i) * 45ms + 300ms)}
+#s-cal .cell .flag{position:absolute;left:50%;top:-14px;transform:translate(-50%,-100%);z-index:3}
+#s-cal .phone{left:846px;top:100px}
+#s-cal .cal-stats{position:absolute;left:680px;top:300px;display:flex;flex-direction:column;align-items:flex-start;gap:26px}
+#s-cal .cal-stats .num{font-size:72px}
+#s-cal .cal-stats .u{font-size:.3em}
+
+/* ── 29 고정비 ── */
+#s-fixed .phone{left:150px;top:92px}
+#s-fixed .fx{position:absolute;left:600px;right:72px;top:118px;display:flex;flex-direction:column;align-items:flex-start;gap:18px}
+#s-fixed .fx .big{display:flex;align-items:baseline}
+#s-fixed .fx .big .num{font-size:150px}
+#s-fixed .fx .big .of{color:var(--ink-4)}
+#s-fixed .segs{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;width:100%;margin-top:6px}
+#s-fixed .segs i{height:14px;border-radius:7px;background:var(--blue);transform-origin:left}
+#s-fixed .segs i.todo{background:#fff;border:1.5px dashed var(--line-2)}
+.slide.on#s-fixed .segs i:not(.todo){animation:wipe .5s var(--ease) both;animation-delay:calc(var(--i) * 120ms + 500ms)}
+#s-fixed .fx-rules{display:flex;flex-direction:column;align-items:flex-start;gap:10px;margin-top:14px}
+
+/* ── 30 받은 돈 ── */
+#s-back .bk{position:absolute;left:72px;top:150px;width:680px;display:flex;flex-direction:column;align-items:flex-start;gap:18px}
+#s-back .bk .num{font-size:112px;color:var(--blue)}
+#s-back .bk-rules{margin-top:18px;display:flex;flex-direction:column;gap:0;width:560px}
+#s-back .bk-rules div{display:grid;grid-template-columns:40px 1fr;align-items:center;padding:16px 0;border-top:1px solid var(--line);font:700 21px/1.3 var(--sans)}
+#s-back .bk-rules div:last-child{border-bottom:1px solid var(--line)}
+#s-back .bk-rules i{font:600 13px/1 var(--mono);font-style:normal;color:var(--blue)}
+#s-back .phone{left:870px;top:92px}
+
+/* ── 31 사라진 송금 ── */
+#s-miss .rule{position:absolute;left:72px;top:236px;display:flex;align-items:center;gap:14px;font:600 20px/1 var(--sans)}
+#s-miss .rule .pill{font-family:var(--mono);font-size:13px}
+#s-miss .sheet{position:absolute;left:72px;top:300px;width:1136px;border-collapse:collapse;font:500 19px/1 var(--sans)}
+#s-miss .sheet th{height:40px;padding:0 18px;text-align:left;background:#F1F3F7;border:1px solid var(--line-2);font:600 13px/1 var(--mono);letter-spacing:.06em;color:var(--ink-3)}
+#s-miss .sheet td{height:66px;padding:0 18px;border:1px solid var(--line-2);transition:background-color .5s,color .5s}
+#s-miss .sheet td.n{text-align:right;font:700 21px/1 var(--display);font-variant-numeric:tabular-nums}
+#s-miss .sheet td.rn,#s-miss .sheet th.rn{width:52px;text-align:center;background:#F1F3F7;color:var(--ink-3);font:500 13px/1 var(--mono)}
+#s-miss .sheet td.res{width:250px;border-left:2px solid var(--line-2)}
+#s-miss .sheet tr.dead td:not(.rn):not(.res){color:var(--ink-4);text-decoration:line-through;text-decoration-thickness:2px}
+#s-miss .sheet tr.live td:not(.rn):not(.res){background:var(--blue-soft);color:var(--ink)}
+#s-miss .swap{display:grid}
+#s-miss .swap > *{grid-area:1/1}
+#s-miss .m-b{position:absolute;left:72px;right:72px;bottom:58px;display:flex;gap:56px;align-items:flex-end}
+#s-miss .m-b .num{font-size:64px}
+#s-miss .m-b .lab{margin-top:10px}
+
+/* ── 32 이달 예상 ── */
+#s-proj .old{position:absolute;left:72px;top:250px;width:440px;display:flex;flex-direction:column;align-items:flex-start;gap:16px}
+#s-proj .old .f{font:600 24px/1.3 var(--sans);color:var(--ink-2)}
+#s-proj .old .ex{font:500 16px/1.5 var(--mono);color:var(--ink-3)}
+#s-proj .old .num{font-size:74px;color:var(--ink-4);--strike:var(--ink-2)}
+#s-proj .led{position:absolute;left:600px;right:72px;top:220px;font:500 19px/1 var(--sans)}
+#s-proj .led .r{display:flex;align-items:baseline;justify-content:space-between;gap:18px;padding:13px 0}
+#s-proj .led .r span{color:var(--ink-2)}
+#s-proj .led .r span small{font:500 14px/1 var(--mono);color:var(--ink-3);margin-left:8px}
+#s-proj .led .r b{font:700 34px/1 var(--display);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+#s-proj .led .r.sub{border-top:1px solid var(--line)}
+#s-proj .led .r.tot{margin-top:6px;padding-top:20px;border-top:3px double var(--ink)}
+#s-proj .led .r.tot span{font:700 24px/1 var(--sans);color:var(--ink)}
+#s-proj .led .r.tot b{font-size:72px;color:var(--blue)}
+#s-proj .tagl{font:600 13px/1 var(--mono);letter-spacing:.12em;color:var(--ink-3)}
+#s-proj .tagl.b{color:var(--blue);margin-bottom:6px;display:block}
+
+/* ── 33 불러오기 버튼 ── */
+#s-import .rail{position:absolute;left:72px;top:244px;width:520px}
+#s-import .rail .t{display:grid;grid-template-columns:86px 1fr;align-items:baseline;height:62px}
+#s-import .rail .t b{font:600 20px/1 var(--mono);color:var(--ink)}
+#s-import .rail .t span{font:600 21px/1 var(--sans)}
+#s-import .rail .t.miss span{color:var(--blue)}
+#s-import .rail .gap{height:92px;margin-left:30px;border-left:2px dashed var(--line-2);display:flex;align-items:center;padding-left:22px;font:500 15px/1 var(--mono);color:var(--ink-3)}
+#s-import .rail-wrap{transition:opacity .5s ease}
+.slide[data-cur="1"]#s-import .rail-wrap{opacity:.32}
+#s-import .kill{position:absolute;left:72px;top:596px;display:flex;align-items:center;gap:14px}
+#s-import .phone{left:880px;top:94px}
+#s-import .btn-n{position:absolute;left:620px;top:360px;display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+#s-import .btn-n .num{font-size:100px;color:var(--blue)}
+
+/* ── 34 월별 ── */
+#s-months .bars{position:absolute;left:72px;top:248px;width:680px;height:300px}
+#s-months .bars svg{display:block;width:100%;height:100%;overflow:visible}
+#s-months .bar-g rect.b{fill:#C8D2E4;transition:fill .3s}
+#s-months .bar-g:hover rect.b{fill:var(--ink)}
+#s-months .bar-g text.v{font:700 13px var(--mono);fill:var(--ink);opacity:0;transition:opacity .2s}
+#s-months .bar-g:hover text.v{opacity:1}
+#s-months .bar-g.cur rect.b{fill:var(--blue)}
+#s-months .bar-g.cur rect.p{fill:var(--blue-soft);stroke:var(--blue);stroke-dasharray:3 3}
+.slide[data-cur="1"]#s-months .bar-g.jul rect.b{fill:var(--ink)}
+.slide[data-cur="1"]#s-months .bar-g.jul text.v{opacity:1}
+.slide.on#s-months .bar-g rect.b{transform-box:fill-box;transform-origin:50% 100%;animation:wipeY .9s var(--ease) both;animation-delay:calc(var(--i) * 60ms + 300ms)}
+#s-months .m-stats{position:absolute;left:72px;bottom:56px;display:flex;gap:44px}
+#s-months .m-stats .num{font-size:44px}
+#s-months .m-stats .lab{margin-top:8px}
+#s-months .phone{left:880px;top:92px}
+#s-months .ph-cap{position:absolute;left:876px;top:52px;width:320px;display:flex;justify-content:center}
+#s-months .ph-cap .swap{display:grid}
+#s-months .ph-cap .swap > *{grid-area:1/1;justify-self:center}
+
+/* ── 35 문구 줄이기 ── */
+#s-less .gone-list{position:absolute;left:72px;top:238px;width:640px;display:flex;flex-direction:column}
+#s-less .gl{display:grid;grid-template-columns:90px 1fr;align-items:center;height:66px;border-top:1px solid var(--line)}
+#s-less .gl:last-child{border-bottom:1px solid var(--line)}
+#s-less .gl i{font:600 12px/1 var(--mono);font-style:normal;letter-spacing:.1em;color:var(--ink-3)}
+#s-less .gl span{justify-self:start;font:500 23px/1.2 var(--sans);color:var(--ink-2);--strike:var(--blue)}
+.slide.on#s-less .gl span{animation:greytxt .5s ease forwards;animation-delay:calc(var(--sd) + .35s)}
+@keyframes greytxt{to{color:var(--ink-4)}}
+#s-less .less-b{position:absolute;left:72px;bottom:58px;display:flex;gap:10px}
+#s-less .phone{left:880px;top:92px}
+#s-less .ph-note{position:absolute;left:876px;top:52px;width:320px;display:flex;justify-content:center}
+
+/* ── 37 목업 먼저 ── */
+#s-flow .fl{position:absolute;left:72px;right:72px;top:258px;display:grid;grid-template-columns:repeat(6,1fr)}
+#s-flow .fl-line{position:absolute;left:calc(100% / 12);right:calc(100% / 12);top:31px;height:2px;background:var(--line)}
+#s-flow .fl-line i{position:absolute;inset:0;background:var(--blue);transform-origin:left}
+.slide.on#s-flow .fl-line i{animation:wipe 2.6s linear .5s both}
+#s-flow .fs{position:relative;display:flex;flex-direction:column;align-items:center;text-align:center;gap:12px;padding:0 8px}
+#s-flow .fs .c{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;background:var(--blue);color:#fff;font:800 24px/1 var(--display);box-shadow:0 0 0 8px #fff}
+.slide.on#s-flow .fs .c{animation:greyc calc(var(--i) * 520ms + 500ms) steps(1) backwards}
+@keyframes greyc{from,to{background:#fff;color:var(--ink-3);box-shadow:0 0 0 8px #fff,inset 0 0 0 2px var(--line-2)}}
+#s-flow .fs b{margin-top:10px;font:700 22px/1.25 var(--sans)}
+#s-flow .fs small{font:500 14px/1.45 var(--mono);color:var(--ink-3)}
+#s-flow .fl-b{position:absolute;left:72px;right:72px;bottom:66px;display:flex;gap:10px;flex-wrap:wrap}
+
+/* ── 38 라이브 규칙 ── */
+#s-safe .sf{position:absolute;left:72px;right:72px;top:244px;display:grid;grid-template-columns:repeat(5,1fr);gap:20px}
+#s-safe .sf > div{height:270px;padding:26px 22px;border-radius:22px;border:1px solid var(--line-2);display:flex;flex-direction:column;align-items:flex-start;gap:10px}
+#s-safe .sf .num{font-size:78px;color:var(--blue);height:84px;display:flex;align-items:flex-end}
+#s-safe .sf .num.w{font-family:var(--sans);font-weight:700;font-size:54px;letter-spacing:-.04em}
+#s-safe .sf b{margin-top:auto;font:700 21px/1.3 var(--sans)}
+#s-safe .sf small{min-height:41px;font:500 14px/1.45 var(--sans);color:var(--ink-3)}
+#s-safe .sf-b{position:absolute;left:72px;bottom:58px}
+
+/* ── 39 버그 모음 ── */
+#s-bugs .bg{position:absolute;left:72px;right:72px;top:224px;display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+#s-bugs .bg > div{height:190px;padding:22px 24px;border-radius:20px;border:1px solid var(--line-2);display:flex;flex-direction:column;align-items:flex-start;gap:10px;transform-origin:50% 0}
+#s-bugs .sp{font:700 30px/1.1 var(--sans);letter-spacing:-.02em;padding:8px 12px;border-radius:10px;background:var(--paper);border:1px solid var(--line)}
+#s-bugs .sp.m{font-family:var(--mono);font-weight:600;font-size:27px}
+#s-bugs .bg p{margin:auto 0 0;font:500 16px/1.4 var(--sans);color:var(--ink-3)}
+#s-bugs .bg em{font-style:normal;font:600 16px/1.3 var(--sans);color:var(--blue)}
+
+/* ── 40 배운 것 ── */
+#s-learn .ln6{position:absolute;left:72px;right:72px;top:212px;display:grid;grid-template-columns:1fr 1fr;column-gap:60px}
+#s-learn .l{display:grid;grid-template-columns:70px 1fr;align-items:baseline;padding:22px 0;border-top:1px solid var(--line)}
+#s-learn .l .num{font-size:30px;color:var(--blue)}
+#s-learn .l b{font:700 31px/1.2 var(--sans);letter-spacing:-.03em}
+#s-learn .l small{grid-column:2;margin-top:8px;font:500 16px/1.4 var(--sans);color:var(--ink-3)}
+
+/* ── 41 다음 할 것 ── */
+#s-next .nx{position:absolute;left:72px;right:72px;top:220px}
+#s-next .nr{display:grid;grid-template-columns:44px 1fr auto;align-items:center;gap:8px;height:74px;border-top:1px solid var(--line)}
+#s-next .nr:last-child{border-bottom:1px solid var(--line)}
+#s-next .nr i{width:24px;height:24px;border-radius:7px;border:2px solid var(--line-2)}
+#s-next .nr b{font:700 25px/1.2 var(--sans);letter-spacing:-.02em}
+#s-next .nr b small{margin-left:14px;font:500 15px/1 var(--mono);color:var(--ink-3);letter-spacing:0}
+#s-next .nr.first i{border-color:var(--blue)}
+
+/* ── 42 끝 ── */
+#s-end .end-w{position:absolute;left:140px;top:210px;display:flex;flex-direction:column;align-items:center;gap:18px}
+#s-end .end-tile{width:250px;height:250px;border-radius:60px;display:grid;place-items:center;background:rgba(255,255,255,.13);box-shadow:inset 0 0 0 1px rgba(255,255,255,.3),0 50px 90px -40px rgba(3,20,70,.8)}
+#s-end .end-tile .num{font-size:45px;color:#fff;text-shadow:0 2px 8px rgba(0,0,0,.25)}
+#s-end .end-cap{font:500 13px/1.4 var(--mono);color:rgba(255,255,255,.72);letter-spacing:.04em}
+#s-end .end-t{position:absolute;left:520px;top:236px;display:flex;flex-direction:column;align-items:flex-start;gap:22px}
+#s-end .end-t h2{margin:0;font:700 104px/1 var(--sans);letter-spacing:-.05em;color:#fff}
+#s-end .end-t p{margin:0;font:400 26px/1.4 var(--sans);color:rgba(255,255,255,.8)}
+
+/* ── 좁은 세로 화면(폰): 무대 → 대사 → 막대 순서로 쌓는다 ── */
+@media (max-width: 760px) and (orientation: portrait){
+  body{overflow:auto;height:auto;min-height:100%}
+  .app{height:auto;min-height:100%}
+  .viewport{flex:none;aspect-ratio:16/9;margin:16px 16px 0;border-radius:14px}
+  .rotate-hint{display:block;margin:10px 16px 0;font:500 13px/1.4 var(--sans);color:var(--ink-3)}
+  .notes-panel,.show-notes .notes-panel{display:block;height:auto;margin:12px 16px 0;border:1px solid var(--line);border-radius:14px}
+  .np-side,.np-next{border:0;padding:14px 16px 0}
+  .np-side{flex-direction:row;align-items:baseline;justify-content:space-between}
+  .np-body{padding:12px 16px;font-size:16px}
+  .np-next{padding-bottom:16px}
+  .bar{position:sticky;bottom:0;margin-top:12px;padding:0 8px}
+  .bar .ttl,.bar .hide-s,.bar kbd{display:none}
+}
+</style>
+<style>
+/* 보정: 단계에 따라 바뀌는 상태 */
+#s-merge .card h4{border-radius:19px 19px 0 0}
+#s-merge .row:last-child{border-radius:0 0 19px 19px}
+#s-miss .rule .swap > span{display:flex;align-items:center;gap:14px}
+#s-cal .cal-note{margin-top:16px}
+#s-miss .sheet tbody td:not(.rn):not(.res){color:var(--ink-4);text-decoration:line-through;text-decoration-thickness:2px;text-decoration-color:var(--ink-4)}
+.slide[data-cur="1"]#s-miss tr.r1 td:not(.rn):not(.res){background:var(--blue-soft);color:var(--ink);text-decoration:none}
+.slide[data-cur="1"]#s-miss tr.r2 td:not(.rn):not(.res){color:var(--ink-2);text-decoration:none}
+.slide[data-cur="1"]#s-import .hl-btn{opacity:1}
+#s-cal .cell .flag{height:26px;padding:0 10px;font-size:13px}
+svg .pop{transform-box:fill-box;transform-origin:50% 50%}
+</style>
+<div class="app" id="app">
+<main class="viewport" id="viewport" aria-label="발표 슬라이드">
+<div class="deck" id="deck">
+
+<!-- 01 표지 -->
+<section class="slide on" id="s-cover" data-title="카드값을 홈 화면에서" data-nochrome>
+  <div class="cv-l">
+    <div class="kicker rise">지출 위젯 개발기 · 2026.08 — 09</div>
+    <h1 class="h1 rise" style="--d:1">카드값을<br><span class="blue">홈 화면에서</span></h1>
+    <p class="cv-sub rise" style="--d:2">금융 데이터 경로부터 iOS 앱 · n8n 백엔드까지, 한 달의 기록</p>
+    <div class="cv-chips rise" style="--d:3"><span class="pill">SwiftUI · WidgetKit</span><span class="pill">n8n · Railway</span><span class="pill blue">Claude Code · 15세션</span></div>
+  </div>
+  <div class="cv-by rise" style="--d:5"><b>김일섭</b><span>금액은 실제 데이터 · 다른 사람 이름은 가림</span></div>
+  <div class="cv-stage" data-interactive>
+    <div class="cv-tilt">
+      <div class="phone home up" style="--w:290px;--d:1">
+        <div class="scr">
+          <div class="hs-status"><span>9:41</span><i class="hs-isl"></i><svg viewBox="0 0 64 16" fill="#fff" aria-hidden="true"><rect x="0" y="10" width="3.5" height="5" rx="1"/><rect x="5.5" y="7" width="3.5" height="8" rx="1"/><rect x="11" y="4" width="3.5" height="11" rx="1"/><rect x="16.5" y="1" width="3.5" height="14" rx="1"/><path d="M31 5.5a10 10 0 0 1 13 0l-1.6 1.7a7.6 7.6 0 0 0-9.8 0zM34 8.7a5.6 5.6 0 0 1 7 0L37.5 12.5z"/><rect x="48" y="2" width="14" height="11" rx="3" fill="none" stroke="#fff" stroke-opacity=".6"/><rect x="49.8" y="3.8" width="10.4" height="7.4" rx="1.6"/></svg></div>
+          <div class="hs-grid">
+            <div class="hs-widget"><span class="num" data-count="1548200" data-delay="600">1,548,200</span></div>
+            <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+          </div>
+          <div class="hs-dots"><i></i><i></i><i></i></div>
+          <div class="hs-dock"><i></i><i></i><i></i><i></i></div>
+        </div>
+      </div>
+      <div class="cv-zoomwrap"><div class="pop" style="--d:8"><div class="cv-zoom"><span class="num" data-count="1548200" data-delay="900">1,548,200</span></div><div class="cv-zoomcap">위젯 · 월세·관리비 제외</div></div></div>
+    </div>
+  </div>
+  <aside class="notes">
+    <p>안녕하세요, 김일섭입니다. 오늘은 지난 한 달 동안 만든 <b>개인 지출 위젯</b> 이야기를 해 보려고 합니다.</p>
+    <p>시작은 단순했습니다. 이번 달 카드값을 아이폰 홈 화면에서 숫자 하나로 보고 싶었어요. 오른쪽 화면의 숫자가 바로 그 위젯입니다. 월세와 관리비를 뺀 이번 달 지출이에요.</p>
+    <p>그런데 이 숫자 하나를 얻으려고 금융 데이터를 가져오는 길을 찾는 것부터 iOS 앱, n8n 백엔드까지 전부 만들어야 했습니다. 저는 개발이 처음이었고, Claude Code와 열다섯 번의 세션으로 만들었습니다.</p>
+    <p>오늘 나오는 금액은 전부 제 실제 데이터이고, 다른 사람 이름은 가렸습니다.</p>
+  </aside>
+</section>
+
+<!-- 02 지금 -->
+<section class="slide" id="s-now" data-title="지금 돌아가는 것" data-act="개요">
+  <div class="nw-l">
+    <div class="kicker rise">2026-09-27 기준</div>
+    <h2 class="h2 rise" style="--d:1">지금 돌아가는 것</h2>
+    <div class="nw-hero rise" style="--d:2">
+      <div class="num"><span data-count="2148200">2,148,200</span><span class="u">원</span></div>
+      <div class="lab">이번 달 지출 · 9월 1–27일</div>
+    </div>
+    <span class="pill blue rise" style="--d:3">돌려받은 돈 −125,000원 반영</span>
+  </div>
+  <div class="nw-grid">
+    <div class="st rise" style="--d:3"><div class="num"><span data-count="1862">1,862</span><span class="u">건</span></div><div class="lab">원장 · 뱅크샐러드 13개월 + 문자</div></div>
+    <div class="st rise" style="--d:4"><div class="num"><span data-count="45">45</span><span class="u">노드</span></div><div class="lab">n8n 워크플로우 하나</div></div>
+    <div class="st rise" style="--d:5"><div class="num"><span data-count="1131">1,131</span><span class="u">줄</span></div><div class="lab">계산 로직 · 모듈 7개</div></div>
+    <div class="st rise" style="--d:6"><div class="num"><span data-count="90">90</span><span class="u">개</span></div><div class="lab">테스트 · 전부 통과</div></div>
+    <div class="st rise" style="--d:7"><div class="num"><span data-count="3569">3,569</span><span class="u">줄</span></div><div class="lab">Swift · 앱과 위젯 19파일</div></div>
+    <div class="st rise" style="--d:8"><div class="num"><span data-count="0.7" data-dec="1">0.7</span><span class="u">초</span></div><div class="lab">요약 응답 · 매번 다시 계산</div></div>
+  </div>
+  <aside class="notes">
+    <p>먼저 지금 돌아가는 것부터 숫자로 보여드리겠습니다. 9월 27일 기준 이번 달 지출은 <b>214만 8,200원</b>입니다. 친구에게 돌려받은 12만 5천원을 뺀 값이에요.</p>
+    <p>뒤에서 설명할 원장에는 뱅크샐러드 13개월치와 결제 문자를 합쳐 <b>1,862건</b>이 들어 있습니다. 백엔드는 n8n 워크플로우 하나에 노드 45개, 계산 로직은 자바스크립트 1,131줄에 테스트 90개가 붙어 있습니다. 아이폰 앱과 위젯은 스위프트 3,569줄입니다.</p>
+    <p>앱이 요약을 받아오는 데는 0.7초 정도 걸립니다. 요청이 올 때마다 원장에서 다시 계산하는데도 이 정도예요.</p>
+  </aside>
+</section>
+
+<!-- 03 네 막 -->
+<section class="slide" id="s-acts" data-title="네 막으로" data-act="개요">
+  <header class="hd"><div class="kicker rise">순서</div><h2 class="h2 rise" style="--d:1">네 막으로</h2></header>
+  <div class="acts">
+    <div class="ax-line"><i></i></div>
+    <div class="ax rise" style="--d:2"><div class="ax-no num">01</div><i class="ax-dot"></i><b>CODEF 시절</b><span>8월</span></div>
+    <div class="ax turn rise" style="--d:4"><div class="ax-no num">80<small>만</small></div><i class="ax-dot"></i><b>전환</b><span>9/24 · 월 80만원</span></div>
+    <div class="ax rise" style="--d:6"><div class="ax-no num">02</div><i class="ax-dot"></i><b>뱅크샐러드 + 문자</b><span>9/24 —</span></div>
+    <div class="ax rise" style="--d:8"><div class="ax-no num">03</div><i class="ax-dot"></i><b>앱 기능</b><span>9/13 — 27</span></div>
+    <div class="ax rise" style="--d:10"><div class="ax-no num">04</div><i class="ax-dot"></i><b>일하는 방식</b><span>배운 것</span></div>
+  </div>
+  <aside class="notes">
+    <p>이야기는 네 막으로 나눴습니다.</p>
+    <p>1막은 8월, <b>CODEF</b>라는 스크래핑 API로 처음 라이브까지 간 이야기입니다. 그리고 9월 24일, 한 달 <b>80만원</b>이라는 비용 때문에 데이터 경로를 하루 만에 통째로 바꾼 전환점이 있습니다.</p>
+    <p>2막은 그 뒤의 구조, 뱅크샐러드 엑셀과 결제 문자를 합치는 이야기이고, 3막은 앱 기능들, 4막은 여러 세션에 걸쳐 일한 방식과 배운 점입니다.</p>
+  </aside>
+</section>
+
+<!-- 04 요구사항 -->
+<section class="slide" id="s-need" data-title="요구사항 한 줄" data-act="시작">
+  <div class="nd-q">
+    <div class="kicker rise">요구사항 한 줄</div>
+    <p class="nd-quote rise" style="--d:1">“내 카드값을<br>아이폰 <em>홈 화면</em>에서<br>보고 싶다”</p>
+  </div>
+  <dl class="nd-spec">
+    <div class="rise" style="--d:4"><dt>형태</dt><dd>앱 + 위젯</dd></div>
+    <div class="rise" style="--d:5"><dt>숫자</dt><dd>이번 달 1일부터</dd></div>
+    <div class="rise" style="--d:6"><dt>사용자</dt><dd>나 혼자</dd></div>
+    <div class="rise" style="--d:7"><dt>개발</dt><dd>처음</dd></div>
+  </dl>
+  <aside class="notes">
+    <p>요구사항은 한 문장이었습니다. <b>“내 카드값을 아이폰 홈 화면에서 보고 싶다.”</b></p>
+    <p>형태는 아이폰 앱과 홈 화면 위젯이고, 위젯은 투명한 배경에 숫자만 보이게 했습니다. 숫자는 이번 달 1일부터 지금까지의 지출인데, 위젯에서는 월세와 관리비를 뺍니다.</p>
+    <p>사용자는 저 혼자라 로그인은 없고, API 토큰이 곧 비밀번호입니다. 그리고 저는 개발이 처음이라, 단계마다 스크립트가 대신 해 주고 안내는 클릭 단위로 받았습니다. 돈이 드는 선택은 미리 말해 달라는 것도 규칙으로 정했습니다.</p>
+  </aside>
+</section>
+
+<!-- 05 1막 -->
+<section class="slide tone-blue divider" id="s-act1" data-title="1막 · CODEF 시절" data-act="1막">
+  <div class="dv-no">01</div>
+  <div class="dv-txt">
+    <div class="kicker rise">1막 · 2026년 8월</div>
+    <h2 class="dv-title rise" style="--d:1">CODEF 시절</h2>
+    <p class="dv-sub rise" style="--d:2">스크래핑 API로 첫 라이브까지</p>
+  </div>
+  <aside class="notes"><p>1막, CODEF 시절입니다. 8월 한 달 동안의 이야기예요.</p></aside>
+</section>
+
+<!-- 06 경로 -->
+<section class="slide" id="s-routes" data-title="귀찮으면 안 쓴다" data-act="1막 · CODEF">
+  <header class="hd"><div class="kicker rise">조건은 하나</div><h2 class="h2 rise" style="--d:1"><span class="blue">귀찮으면 안 쓴다</span><br>그래서 손 안 대도 쌓여야 했다</h2></header>
+  <div class="rt-row">
+    <div class="rt no rise" style="--d:3"><span class="rt-n">01</span><b class="strike" style="--sd:1.8s">오픈뱅킹 · 마이데이터</b><p>법인 · 인가사업자 전용</p><span class="pill">개인 불가</span></div>
+    <div class="rt no rise" style="--d:4"><span class="rt-n">02</span><b class="strike" style="--sd:1.9s">네이버페이 · 토스</b><p>앱 밖으로 못 꺼냄</p><span class="pill">API 없음</span></div>
+    <div class="rt hold rise" style="--d:5"><span class="rt-n">03</span><b>결제 문자</b><p>1일부터 소급 불가</p><span class="pill">이때는 보류</span><span class="rt-later pill solid mono pop" style="--d:26">9/24 채택</span></div>
+    <div class="rt yes rise" style="--d:6"><span class="rt-n">04</span><b>CODEF 스크래핑</b><p>한 번 연결하면 알아서 쌓인다</p><span class="pill">채택</span></div>
+  </div>
+  <div class="rt-why rise" style="--d:16"><b>왜 CODEF?</b>내가 아예 신경 쓰지 않아도 알아서 관리되길 바랐다</div>
+  <div class="rt-why cost rise" style="--d:18"><b>대가는?</b>카드사·은행 아이디와 비밀번호, 카드번호와 카드 비밀번호, 계좌번호까지 맡겨야 했다</div>
+  <aside class="notes">
+    <p>제가 세운 조건은 하나였습니다. 제가 직접 입력하는 게 있으면, <b>귀찮아서 결국 안 쓰게 된다</b>는 걸 알았거든요. 그래서 손 안 대도 카드 내역이 알아서 쌓이는 길을 찾았는데, 개인에게 열린 길이 생각보다 없었어요.</p>
+    <p>오픈뱅킹과 마이데이터는 이용기관 등록이 법인이나 인가사업자 전용이라 개인은 안 됩니다. 네이버페이나 토스 앱은 조회는 되지만 데이터를 앱 밖으로 꺼낼 API가 없고요. 결제 문자를 읽는 방법은 자격증명이 필요 없어서 좋았지만, 1일부터 소급할 수 없고 놓친 문자는 복구가 안 돼서 이때는 보류했습니다. 이 카드는 나중에 다시 나옵니다.</p>
+    <p>결국 CODEF 스크래핑을 골랐습니다. 제일 큰 이유는 <b>제가 아예 신경 쓰지 않고 관리하고 싶었기 때문</b>이에요. 한 번 연결해 두면 제가 아무것도 안 해도 카드 내역이 알아서 쌓이는 방식이요. 개인도 가입할 수 있었고요. 대가는 카드사 로그인 정보, 그러니까 아이디와 비밀번호, 카드번호와 카드 비밀번호까지 맡기는 것이었습니다.</p>
+    <p>중간에 두 번 되돌아가기도 했습니다. 카드 비밀번호까지는 주기 싫어서 문자를 다시 검토했다가 소급 문제로 돌아왔고, 네이버 현대카드니까 네이버에서 되지 않을까 했는데 발급사가 현대카드라 같은 벽이었습니다.</p>
+  </aside>
+</section>
+
+<!-- 07 느린 일 / 빠른 일 -->
+<section class="slide" id="s-split" data-title="느린 일과 빠른 일을 떼어놓기" data-act="1막 · CODEF">
+  <header class="hd"><div class="kicker rise">설계의 핵심</div><h2 class="h2 rise" style="--d:1">느린 일과 빠른 일을 떼어놓기</h2></header>
+  <div class="sp fade" style="--d:3">
+    <svg viewBox="0 0 1136 120" aria-hidden="true">
+      <path d="M85,61 H770" stroke="var(--line-2)" stroke-width="2" fill="none"/>
+      <path d="M860,61 H1051" stroke="var(--blue)" stroke-width="2" fill="none"/>
+      <g style="fill:var(--ink-3)">
+        <circle r="5"><animateMotion dur="4.2s" repeatCount="indefinite" path="M85,61 H770"/></circle>
+        <circle r="5"><animateMotion dur="4.2s" begin="-2.1s" repeatCount="indefinite" path="M85,61 H770"/></circle>
+      </g>
+      <g style="fill:var(--blue)">
+        <circle r="5"><animateMotion dur=".9s" repeatCount="indefinite" path="M790,61 H966"/></circle>
+        <circle r="5"><animateMotion dur=".9s" begin="-.45s" repeatCount="indefinite" path="M790,61 H966"/></circle>
+      </g>
+    </svg>
+    <span class="sp-cap" style="left:0">느린 쪽 · 정해진 시각에 서버가</span>
+    <span class="sp-cap" style="left:880px;color:var(--blue)">빠른 쪽 · 보는 순간</span>
+    <div class="nd node" style="left:0;width:170px">카드사 3곳</div>
+    <div class="nd node" style="left:220px;width:150px">CODEF</div>
+    <div class="nd node" style="left:420px;width:180px">n8n 스케줄</div>
+    <div class="nd node cache" style="left:680px;width:180px">요약 캐시</div>
+    <div class="nd node" style="left:966px;width:170px;border-color:var(--blue)">위젯 · 앱</div>
+  </div>
+  <div class="sp-div fade" style="--d:5"></div>
+  <div class="sp-n rise" style="left:72px;--d:5"><div class="num">10–30<span class="u">초</span></div><div class="lab">카드사 홈페이지 스크래핑</div></div>
+  <div class="sp-n fast rise" style="left:900px;--d:7"><div class="num"><span data-count="0.47" data-dec="2" data-delay="700">0.47</span><span class="u">초</span></div><div class="lab">위젯이 기다리는 시간</div></div>
+  <aside class="notes">
+    <p>설계의 핵심은 <b>느린 일과 빠른 일을 떼어놓는 것</b>이었습니다.</p>
+    <p>CODEF는 카드사 홈페이지에 로그인해서 긁어 오는 방식이라 한 번에 10초에서 30초가 걸립니다. 그런데 위젯은 실행 시간이 아주 짧아서, 30초짜리 스크래핑을 직접 기다리면 빈 화면이 됩니다.</p>
+    <p>그래서 정해진 시각에 n8n이 카드사 세 곳을 긁어서 취소와 거절을 빼고 집계한 다음 요약을 캐시에 넣어 두고, 위젯은 토큰을 들고 그 캐시만 읽어 가게 했습니다. 응답은 <b>0.47초</b>였습니다.</p>
+    <p>덤으로 카드사 로그인 정보가 폰에 남지 않습니다. 비밀번호는 처음 등록할 때 RSA로 암호화해 한 번만 보내고, 그 뒤로는 connectedId라는 증표만 씁니다.</p>
+  </aside>
+</section>
+
+<!-- 08 resCancelYN -->
+<section class="slide" id="s-cancel" data-title="에러 없이 틀린 숫자" data-act="1막 · CODEF">
+  <header class="hd"><div class="kicker rise">실데이터를 보기 전에 잡은 것</div><h2 class="h2 rise" style="--d:1">에러 없이, <span class="blue">틀린 숫자</span></h2></header>
+  <div class="cc-f rise" style="--d:2"><code>resCancelYN</code><span class="cc-yn strike" style="--sd:1.3s">Y / N</span><span class="lab">인 줄 알았던 값</span></div>
+  <div class="cc-row">
+    <div class="cc-t flip" style="--d:5"><span class="num">0</span><b>정상</b></div>
+    <div class="cc-t flip" style="--d:6"><span class="num">1</span><b>취소</b></div>
+    <div class="cc-t warm flip" style="--d:7"><span class="num">2</span><b>부분취소</b><small>원금 전액으로 집계</small></div>
+    <div class="cc-t hot flip" style="--d:8"><span class="num">3</span><b>거절</b><small>지출로 합산</small></div>
+  </div>
+  <aside class="notes">
+    <p>실데이터를 보기 전에 잡은 버그들은 대부분 <b>에러 없이 틀린 숫자</b>를 보여주는 종류였습니다.</p>
+    <p>대표적인 게 이 resCancelYN이라는 필드입니다. 이름만 보면 Y나 N이 올 것 같은데, 실제로는 0 정상, 1 취소, 2 부분취소, 3 거절이라는 코드값이었어요. 그래서 승인이 거절된 건이 지출로 합산되고, 부분취소도 원금 전액으로 잡히고 있었습니다.</p>
+    <p>비슷한 게 더 있었습니다. 카드가 여러 장인데 카드별 조회에 카드번호를 비워 보내서 한 장만 오던 문제, 결과가 한 건이면 배열이 아니라 객체 하나로 와서 0건으로 읽던 문제, 현대카드가 작년 10월 30일부터 카드번호와 카드 비밀번호를 필수로 바꾼 것, 윈도우 경로 문제, 회사망의 HTTPS 검사까지요. 전부 코드는 멀쩡히 돌면서 숫자만 틀리는 것들이었습니다.</p>
+  </aside>
+</section>
+
+<!-- 09 첫 라이브 -->
+<section class="slide" id="s-live" data-title="첫 라이브 1,660,993원" data-act="1막 · CODEF">
+  <div class="lv-l">
+    <div class="kicker rise">2026-08-26 · 첫 라이브</div>
+    <div class="lv-big rise" style="--d:1"><div class="num"><span data-count="1660993" data-delay="300" data-dur="1800">1,660,993</span><span class="u">원</span></div></div>
+    <div class="lab rise" style="--d:2">현대카드 한 장 · 8월</div>
+    <div class="lv-cnt rise" style="--d:4"><span class="num from">67</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span class="num">65<span class="u">건</span></span></div>
+    <div class="lab rise" style="--d:5">취소 · 거절 2건 제외</div>
+  </div>
+  <div class="rc-wrap">
+    <div class="rc-slot"></div>
+    <div class="rc-clip">
+      <div class="rc">
+        <div class="rc-h"><b>CODEF · 현대카드</b><span>2026-08-26</span></div>
+        <div class="rc-row"><span>원본</span><i></i><b>67건</b></div>
+        <div class="rc-row"><span>취소 · 거절</span><i></i><b>−2건</b></div>
+        <div class="rc-row"><span>반영</span><i></i><b>65건</b></div>
+        <div class="rc-sum"><span>합계</span><b>1,660,993원</b></div>
+        <div class="rc-bar"></div>
+        <div class="rc-f">FIRST LIVE · N8N</div>
+        <i class="rc-edge"></i>
+      </div>
+    </div>
+  </div>
+  <aside class="notes">
+    <p>그렇게 8월 26일에 첫 라이브를 했습니다. 현대카드 한 장으로, 원본 67건에서 취소와 거절 2건을 빼고 65건, <b>166만 993원</b>.</p>
+    <p>카드사 앱에서 보는 금액과 맞는 걸 확인했을 때가 이 프로젝트에서 처음으로 안심한 순간이었습니다.</p>
+  </aside>
+</section>
+
+<!-- 10 타임라인 -->
+<section class="slide" id="s-month" data-title="한 달, 15개 세션" data-act="흐름">
+  <header class="hd"><div class="kicker rise">타임라인</div><h2 class="h2 rise" style="--d:1">한 달, <span class="blue">15개 세션</span></h2></header>
+  <div class="tl">
+    <div class="tl-line"><i></i></div>
+    <div class="tl-run"></div>
+    <div class="stp up" style="--i:0"><i class="dot"></i><div class="lbl"><b>8월 말</b><span>Windows에서 시작</span></div></div>
+    <div class="stp dn" style="--i:1"><i class="dot"></i><div class="lbl"><b>8/26</b><span>첫 배포</span></div></div>
+    <div class="stp up" style="--i:2"><i class="dot"></i><div class="lbl"><b>8/27</b><span>3곳 연동 · 위젯 스타일</span></div></div>
+    <div class="stp dn" style="--i:3"><i class="dot"></i><div class="lbl"><b>9/2</b><span>“연동 안 되는 것 같다”</span></div></div>
+    <div class="stp up" style="--i:4"><i class="dot"></i><div class="lbl"><b>9/13</b><span>맥 · 실제 컴파일</span></div></div>
+    <div class="stp dn" style="--i:5"><i class="dot"></i><div class="lbl"><b>9/15</b><span>전각 문자 버그</span></div></div>
+    <div class="stp up key" style="--i:6"><i class="dot"></i><div class="lbl"><b>9/24</b><span>CODEF 중단 → 전환</span></div></div>
+    <div class="stp dn" style="--i:7"><i class="dot"></i><div class="lbl"><b>9/25</b><span>화면 재구성 · 예산</span></div></div>
+    <div class="stp up" style="--i:8"><i class="dot"></i><div class="lbl"><b>9/27</b><span>받은 돈 · 월별 지출</span></div></div>
+  </div>
+  <aside class="notes">
+    <p>한 달을 날짜로 보면 이렇습니다.</p>
+    <p>8월 말 회사 윈도우 PC에서 경로 조사와 CODEF SDK 소스를 직접 읽는 것부터 시작했고, 26일 첫 배포, 27일과 28일에 세 곳 연동과 위젯 스타일을 정하고 맥에서 Xcode 프로젝트를 만들었습니다.</p>
+    <p>9월 2일에는 연동이 안 되는 것 같다는 문제를 진단했는데, 버그가 아니라 cron이 3시간 간격이었습니다. 13일에 맥에서 실제 컴파일을 시작하면서 캘린더와 고정비 화면을 만들었고, 15일에는 전각 문자 버그를 잡았습니다.</p>
+    <p>그리고 <b>24일, CODEF를 중단하고 뱅크샐러드와 문자로 바꿨습니다.</b> 25일에 화면을 다시 구성하고 앱에서 예산을 정하게 했고, 27일에 받은 돈, 고정비 고르기, 불러오기 버튼, 월별 지출까지 넣었습니다.</p>
+  </aside>
+</section>
+
+<!-- 11 문서 세 개 -->
+<section class="slide" id="s-docs" data-title="세션 사이를 잇는 문서 세 개" data-act="흐름">
+  <div class="dc-l">
+    <div class="kicker rise">세션 사이 기억 = 0</div>
+    <div class="num rise" style="--d:1"><span data-count="15">15</span><span class="u">세션</span></div>
+    <div class="lab rise" style="--d:2">여러 컴퓨터 · 문서 세 개로 이었다</div>
+  </div>
+  <div class="dc-fan">
+    <div class="dc" style="--x:-245px;--r:-6deg;--d:2"><span class="mono">HANDOFF.md</span><b>지금 상태</b><small>402줄 · 세션마다 갱신</small><div class="lines"><i></i><i></i><i></i><i></i></div></div>
+    <div class="dc mid" style="--x:0px;--r:0deg;--d:3"><span class="mono">HISTORY.md</span><b>날짜별 기록</b><small>한 말 그대로 · 뒤집힌 결정도</small><div class="lines"><i></i><i></i><i></i><i></i></div></div>
+    <div class="dc" style="--x:245px;--r:6deg;--d:4"><span class="mono">CLAUDE.md</span><b>고칠 때 규칙</b><small>코드에 박힌 사용자 결정</small><div class="lines"><i></i><i></i><i></i><i></i></div></div>
+  </div>
+  <div class="dc-q rise" style="--d:8"><span class="pill blue lg">“9/2 cron 간격은 그대로 — 다시 버그로 진단하지 말 것”</span></div>
+  <aside class="notes">
+    <p>여러 컴퓨터에서 열다섯 번의 세션으로 작업하다 보니 문제가 하나 있었습니다. <b>세션 사이에 기억이 없다</b>는 거예요. 그래서 문서 세 개로 이었습니다.</p>
+    <p>HANDOFF.md는 지금 상태의 정본입니다. 라이브 구성, 비밀값이 어디 있는지(값은 안 쓰고), 다음 할 일, 운영 절차, 함정을 모아 두고 세션을 마칠 때마다 갱신합니다. HISTORY.md는 날짜별 기록인데, 무엇을 왜 바꿨는지 제가 한 말 그대로 남기고 뒤집힌 결정도 지우지 않습니다. CLAUDE.md는 코드를 고칠 때의 규칙입니다.</p>
+    <p>가장 효과가 컸던 한 줄이 아래 문장이었어요. 다음 세션이 같은 걸 또 고치려 드는 걸 막아 줍니다. 반대로 틀린 기록이 남기도 해서, 나중에 발견해 정정한 적도 있습니다.</p>
+  </aside>
+</section>
+
+<!-- 12 80만원 -->
+<section class="slide tone-navy" id="s-800" data-title="월 80만원" data-act="전환" data-steps="1">
+  <div class="k8">
+    <div class="kicker rise">2026-09-24 · CODEF 정식 서비스 연장</div>
+    <div class="num rise" style="--d:1"><span data-count="800000" data-dur="1600">800,000</span><span class="u">원 / 월</span></div>
+    <div class="k8-s" data-step="1">그날, 중단.</div>
+  </div>
+  <aside class="notes">
+    <p>그리고 9월 24일, CODEF에서 정식 서비스 연장 비용을 받았습니다.</p>
+    <p>한 달에 <b>80만원</b>이었습니다.</p>
+    <p>(→) 개인 도구로는 말이 안 되는 금액이라, 그날 바로 중단을 결정했습니다.</p>
+  </aside>
+</section>
+
+<!-- 13 1,500원 -->
+<section class="slide" id="s-1500" data-title="뒤집힌 결정" data-act="전환">
+  <header class="hd"><div class="kicker rise">같은 날 밤, 라이브까지</div><h2 class="h2 rise" style="--d:1">뒤집힌 결정</h2></header>
+  <div class="k15">
+    <div class="k15-a rise" style="--d:2"><span class="lab">CODEF</span><div class="num strike" style="--sd:1.1s">800,000<span class="u">원/월</span></div></div>
+    <div class="k15-arrow rise" style="--d:4"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16M14 6l6 6-6 6"/></svg></div>
+    <div class="k15-b rise" style="--d:5"><span class="lab">결제 문자 알림</span><div class="num"><span data-count="1500" data-delay="700">1,500</span><span class="u">원/월</span></div>
+      <div class="k15-chips"><span class="pill">현대카드 300</span><span class="pill">KB국민카드 300</span><span class="pill">국민은행 900</span></div>
+    </div>
+  </div>
+  <div class="k15-flip rise" style="--d:8"><span class="lab">8월의 결론</span><span>결제 문자</span><s class="strike" style="--sd:2s">보류</s><span class="pill solid lg pop" style="--d:24">채택</span><span class="pill blue">+ 뱅크샐러드 내보내기 0원</span></div>
+  <aside class="notes">
+    <p>그래서 8월에 보류했던 결정을 뒤집었습니다. <b>결제 문자를 읽는 방식</b>으로요.</p>
+    <p>카드사 문자 알림은 현대카드 월 300원, KB국민카드 300원, 국민은행 900원, 합쳐서 한 달 <b>1,500원</b>입니다. 문자의 약점이었던 소급 불가와 누락은 뱅크샐러드의 엑셀 내보내기가 메웁니다. 무료이고 정확한데 수동이라는 단점이 있죠.</p>
+    <p>목표는 집계 로직과 카테고리와 iOS 앱은 그대로 두고, 요약 JSON 모양도 그대로 둬서 앱 수정 없이 데이터 경로만 바꾸는 것이었습니다. 그날 밤까지 뱅크샐러드 경로 실측, 문자 파서, AI 보완, 해외결제까지 라이브에 올렸습니다.</p>
+  </aside>
+</section>
+
+<!-- 14 2막 -->
+<section class="slide tone-blue divider" id="s-act2" data-title="2막 · 뱅크샐러드 + 결제 문자" data-act="2막">
+  <div class="dv-no">02</div>
+  <div class="dv-txt">
+    <div class="kicker rise">2막 · 9/24 —</div>
+    <h2 class="dv-title rise" style="--d:1">뱅크샐러드<br>+ 결제 문자</h2>
+    <p class="dv-sub rise" style="--d:2">정확한 층과 빠른 층을 합치기</p>
+  </div>
+  <aside class="notes"><p>2막, 뱅크샐러드와 결제 문자로 바꾼 뒤의 구조입니다.</p></aside>
+</section>
+
+<!-- 15 두 층 -->
+<section class="slide" id="s-layers" data-title="정확한 층 + 빠른 층" data-act="2막 · 뱅크샐러드 + 문자">
+  <header class="hd"><div class="kicker rise">왜 두 층인가</div><h2 class="h2 rise" style="--d:1">정확한 층 + <span class="blue">빠른 층</span></h2></header>
+  <div class="ly">
+    <svg viewBox="0 0 1136 440" aria-hidden="true">
+      <path class="draw" pathLength="1" style="--d:3" d="M75,100 H645 C715,100 715,200 754,200" stroke="var(--line-2)" stroke-width="2" fill="none"/>
+      <path class="draw" pathLength="1" style="--d:4" d="M75,300 H645 C715,300 715,200 754,200" stroke="var(--blue-3)" stroke-width="2" fill="none"/>
+      <path d="M846,200 H900" stroke="var(--blue)" stroke-width="2" fill="none"/>
+      <g style="fill:var(--ink-3)">
+        <circle r="5"><animateMotion dur="5.2s" repeatCount="indefinite" path="M75,100 H645 C715,100 715,200 754,200"/></circle>
+        <circle r="5"><animateMotion dur="5.2s" begin="-2.6s" repeatCount="indefinite" path="M75,100 H645 C715,100 715,200 754,200"/></circle>
+      </g>
+      <g style="fill:var(--blue)">
+        <circle r="5"><animateMotion dur="2.2s" repeatCount="indefinite" path="M75,300 H645 C715,300 715,200 754,200"/></circle>
+        <circle r="5"><animateMotion dur="2.2s" begin="-.73s" repeatCount="indefinite" path="M75,300 H645 C715,300 715,200 754,200"/></circle>
+        <circle r="5"><animateMotion dur="2.2s" begin="-1.46s" repeatCount="indefinite" path="M75,300 H645 C715,300 715,200 754,200"/></circle>
+      </g>
+    </svg>
+    <div class="lane rise" style="top:24px;--d:2">정합성 <span>· 내가 내보낼 때 · 정확하지만 수동</span></div>
+    <div class="lane rise" style="top:224px;--d:3">실시간 <span>· 결제하는 순간 · 빠르지만 불완전</span></div>
+    <div class="nd node rise" style="left:0;top:64px;--d:3"><b>뱅크샐러드</b><small>엑셀 내보내기</small></div>
+    <div class="nd node rise" style="left:190px;top:64px;--d:4"><b>Gmail</b><small>암호 zip 첨부</small></div>
+    <div class="nd node rise" style="left:380px;top:64px;--d:5"><b>불러오기</b><small>앱 버튼</small></div>
+    <div class="nd node rise" style="left:570px;top:64px;--d:6"><b>엑셀 해석</b><small>기간 안만 교체</small></div>
+    <div class="nd node rise" style="left:0;top:264px;--d:4"><b>결제 문자</b><small>[Web발신]</small></div>
+    <div class="nd node rise" style="left:190px;top:264px;--d:5"><b>단축어</b><small>메시지 자동화</small></div>
+    <div class="nd node rise" style="left:380px;top:264px;--d:6"><b>규칙 파서</b><small>줄 모양으로</small></div>
+    <div class="nd node rise" style="left:570px;top:264px;--d:7"><b>AI 보완</b><small>못 읽은 것만</small></div>
+    <div class="mg pop" style="--d:9">병합</div>
+    <div class="out node rise" style="--d:10"><b>요약 → 앱 · 위젯</b><small>GET /expense-summary</small></div>
+    <div class="ly-cap rise" style="--d:12"><span class="pill blue lg">내보내기 기간 안은 뱅크샐러드가 정답 · 나머지만 문자로</span></div>
+  </div>
+  <aside class="notes">
+    <p>구조는 두 층입니다.</p>
+    <p>위는 <b>정합성 층</b>입니다. 제가 뱅크샐러드에서 엑셀 내보내기를 누르면 암호 걸린 zip이 Gmail로 오고, 앱에서 불러오기를 누르면 서버가 그 메일을 읽어 원장을 갈아 끼웁니다. 정확하지만 제가 눌러야 움직입니다.</p>
+    <p>아래는 <b>실시간 층</b>입니다. 카드나 은행 문자가 오면 아이폰 단축어가 서버로 보내고, 규칙 파서가 읽고, 못 읽은 것만 AI가 돕습니다. 빠르지만 불완전하죠.</p>
+    <p>두 원장은 요약을 만들 때 합치는데, 규칙은 하나입니다. 내보내기 기간 안은 뱅크샐러드가 정답이고, 그 뒤와 아직 동기화 안 된 결제만 문자로 메웁니다.</p>
+  </aside>
+</section>
+
+<!-- 16 메일 → 원장 -->
+<section class="slide" id="s-mail" data-title="메일 한 통 → 원장" data-act="2막 · 뱅크샐러드 + 문자">
+  <header class="hd"><div class="kicker rise">뱅크샐러드 경로</div><h2 class="h2 rise" style="--d:1">메일 한 통 → 원장</h2></header>
+  <div class="ml-row">
+    <div class="ml node" style="--d:2"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 7l8.5 6 8.5-6"/></svg><span class="mono">01</span><b>Gmail API</b><small>읽기 권한만</small></div>
+    <div class="ml node" style="--d:3"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg><span class="mono">02</span><b>암호 zip</b><small>순수 JS로 해제</small></div>
+    <div class="ml node" style="--d:4"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M3 14h18M9 4v16"/></svg><span class="mono">03</span><b>엑셀</b><small>‘가계부 내역’ 시트</small></div>
+    <div class="ml node" style="--d:5"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></svg><span class="mono">04</span><b>원장</b><small>파일 기간만 교체</small></div>
+  </div>
+  <div class="ml-b">
+    <div class="ml-file rise" style="--d:8"><span class="lab">파일명 → 기간 · 메일 제목 → 내보낸 시각</span><code>김일섭님_<em>2025-09-27~2026-09-27</em>.zip</code><span class="pill">함정 · xlsx도 zip이라 다시 포장</span></div>
+    <div class="ml-t rise" style="--d:10"><div class="num"><span data-count="1.9" data-dec="1" data-delay="1000">1.9</span><span class="u">초</span></div><span class="lab">앱 버튼 → 새 요약</span></div>
+  </div>
+  <aside class="notes">
+    <p>메일 한 통을 원장으로 바꾸는 과정입니다.</p>
+    <p>Gmail은 n8n 기본 노드를 쓰지 않고 HTTP 요청으로 <b>Gmail API를 직접</b> 불렀습니다. 기본 노드는 쓰기 권한까지 요구하는데, 저는 읽기 권한만 주고 싶었어요. 구글 OAuth 앱은 테스트 모드면 7일마다 토큰이 만료돼서 프로덕션으로 게시했습니다.</p>
+    <p>첨부된 zip은 ZipCrypto 암호인데 n8n 압축 노드가 암호 zip을 못 풀어서, Code 노드에서 <b>순수 자바스크립트로 복호화</b>했습니다. 함정이 하나 있었는데, xlsx 파일 자체도 zip이라 압축 노드에 바로 넣으면 빈 출력이 나옵니다. 그래서 암호 없는 zip으로 다시 싸서 넘깁니다.</p>
+    <p>파일명에서 조회 기간을, 메일 제목에서 내보낸 시각을 읽고, 그 기간 안의 행만 통째로 교체합니다. 앱 버튼을 누르고 새 요약이 오기까지 <b>1.9초</b>입니다.</p>
+  </aside>
+</section>
+
+<!-- 17 이체 빼고 -->
+<section class="slide" id="s-xfer" data-title="이체는 빼고 지출만" data-act="2막 · 뱅크샐러드 + 문자">
+  <header class="hd"><div class="kicker rise">같은 9월, 두 데이터 비교</div><h2 class="h2 rise" style="--d:1">이체는 빼고, <span class="blue">지출만</span></h2></header>
+  <div class="xf">
+    <svg viewBox="0 0 600 300" aria-hidden="true">
+      <defs><marker id="ah-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--ink-4)"/></marker><marker id="ah-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--blue)"/></marker></defs>
+      <path d="M134,104 H226" stroke="var(--ink-4)" stroke-width="2.5" stroke-dasharray="5 6" fill="none" marker-end="url(#ah-g)"/>
+      <path class="draw" pathLength="1" style="--d:6" d="M370,104 H462" stroke="var(--blue)" stroke-width="2.5" fill="none" marker-end="url(#ah-b)"/>
+    </svg>
+    <div class="c pop" style="left:0;--d:2">계좌</div>
+    <div class="c pop" style="left:236px;--d:3">페이</div>
+    <div class="c shop pop" style="left:472px;--d:4">가게</div>
+    <div class="al no rise" style="left:97px;--d:6"><b class="strike" style="--sd:1.5s">충전</b><span>이체 · 세지 않음</span></div>
+    <div class="al yes rise" style="left:333px;--d:7"><b>결제</b><span>지출 · 셈</span></div>
+  </div>
+  <div class="xn">
+    <div class="r rise" style="--d:3"><span class="num"><span data-count="144" data-delay="300">144</span><span class="u">행</span></span></div>
+    <svg class="dn rise" style="--d:4" viewBox="0 0 22 30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 3v22M4 18l7 7 7-7"/></svg>
+    <div class="r rise" style="--d:5"><span class="num"><span data-count="100" data-delay="700">100</span><span class="u">건</span></span></div>
+    <svg class="dn rise" style="--d:6" viewBox="0 0 22 30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M11 3v22M4 18l7 7 7-7"/></svg>
+    <div class="r big rise" style="--d:7"><span class="num"><span data-count="2168586" data-delay="1000" data-dur="1600">2,168,586</span><span class="u">원</span></span></div>
+    <span class="pill solid rise" style="--d:12"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>예상치와 원 단위까지 일치</span>
+  </div>
+  <aside class="notes">
+    <p>같은 9월을 두 데이터로 비교해 보니 차이가 있었습니다.</p>
+    <p>뱅크샐러드는 네이버페이, 페이코, 카카오페이 결제를 <b>실제 가게 단위로 풀어서</b> 보여주고, 계좌에서 페이로 충전한 건 이체로 따로 분리합니다. 그래서 이체까지 세면 같은 돈을 두 번 세게 됩니다. 지출만 합산하기로 했습니다.</p>
+    <p>회사 복지포인트로 결제한 구내식당은 빼고, 네이버페이 포인트 결제는 지출로 센다는 제 규칙도 코드에 넣었습니다.</p>
+    <p>검증해 보니 엑셀 144행에서 레코드 100건, <b>216만 8,586원</b>으로 예상치와 원 단위까지 맞았습니다.</p>
+  </aside>
+</section>
+
+<!-- 18 문자는 줄 모양으로 -->
+<section class="slide" id="s-sms" data-title="문자는 줄 모양으로 읽는다" data-act="2막 · 뱅크샐러드 + 문자">
+  <header class="hd"><div class="kicker rise">worker/src/sms.js</div><h2 class="h2 rise" style="--d:1">줄 번호가 아니라 <span class="blue">줄 모양</span></h2></header>
+  <div class="bubble-wrap pop" style="--d:2">
+    <div class="bubble">
+      <span class="ln">[Web발신]</span>
+      <span class="ln">[현대카드]-승인</span>
+      <span class="ln">김*섭님</span>
+      <span class="ln sweep" style="--sd:1.1s">1,500원(일시불)</span>
+      <span class="ln sweep" style="--sd:1.6s">마노핀익스프레스신림</span>
+      <span class="ln skip strike" style="--sd:2.1s">누적:354,220원</span>
+      <span class="ann rise" style="top:116px;--d:10"><span class="pill blue">금액 꼴</span></span>
+      <span class="ann rise" style="top:149px;--d:15"><span class="pill blue">이름 꼴</span></span>
+      <span class="ann rise" style="top:182px;--d:20"><span class="pill">누적 · 무시</span></span>
+    </div>
+  </div>
+  <div class="sm-r rise" style="--d:4">
+    <div class="num"><span data-count="3" data-delay="400">3</span><span class="u">번</span></div>
+    <div class="lab">현대카드 문자 양식 변경 · 2026년</div>
+  </div>
+  <div class="sm-rules">
+    <span class="pill rise" style="--d:8">날짜 없으면 → <b>받은 시각</b></span>
+    <span class="pill rise" style="--d:9">현대 · 국민 · KB 아니면 → <b>버림</b></span>
+    <span class="pill rise" style="--d:10">버린 문자도 → <b>이유와 함께 200개</b></span>
+  </div>
+  <aside class="notes">
+    <p>문자 파서는 <b>줄 번호가 아니라 줄 모양</b>으로 읽습니다. 현대카드는 2026년에만 양식을 세 번 바꿨고, 이 예시처럼 날짜와 시각이 없는 양식도 있습니다.</p>
+    <p>그래서 금액처럼 생긴 줄, 가게 이름처럼 생긴 줄을 찾고, 누적이나 잔액, 잔여한도 줄은 결제액으로 읽지 않습니다. 날짜가 없으면 문자를 받은 시각을 쓰고 추정이라고 표시합니다. 취소는 음수, 연말 문자가 연초에 오면 작년 날짜로 봅니다.</p>
+    <p>인증번호, 결제 예정, 명세서, 이벤트 같은 광고와 안내는 걸러내고, 발신처에 현대, 국민, KB가 없으면 버려서 승인을 흉내 낸 스팸을 막습니다. 버린 문자도 원문과 이유를 최근 200개까지 남겨 둬서, 문자가 반영이 안 됐다고 하면 거기서부터 봅니다.</p>
+    <p>그리고 [테스트]가 들어간 문자는 저장하지 않고 해석 결과만 돌려줘서, 라이브에서 안전하게 검증합니다.</p>
+  </aside>
+</section>
+
+<!-- 19 AI는 필드만 -->
+<section class="slide" id="s-ai" data-title="AI는 읽기만, 판단은 코드" data-act="2막 · 뱅크샐러드 + 문자">
+  <header class="hd"><div class="kicker rise">규칙이 못 읽은 문자만</div><h2 class="h2 rise" style="--d:1">AI는 읽기만, <span class="blue">판단은 코드</span></h2></header>
+  <div class="ai">
+    <svg viewBox="0 0 1136 340" aria-hidden="true">
+      <defs><marker id="ah-a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:var(--blue)"/></marker></defs>
+      <path d="M200,46 H286" stroke="var(--blue)" stroke-width="2" fill="none" marker-end="url(#ah-a)"/>
+      <path d="M540,46 H606" stroke="var(--blue)" stroke-width="2" fill="none" marker-end="url(#ah-a)"/>
+      <path d="M910,46 H976" stroke="var(--blue)" stroke-width="2" fill="none" marker-end="url(#ah-a)"/>
+      <g style="fill:var(--blue)"><circle r="5"><animateMotion dur="3s" repeatCount="indefinite" path="M100,46 H1058"/></circle></g>
+    </svg>
+    <span class="only rise" style="left:196px;--d:4">못 읽은 것만</span>
+    <div class="nd node rise" style="left:0;width:200px;--d:2"><b>규칙 파서</b><small>retryable</small></div>
+    <div class="nd node rise" style="left:290px;width:250px;--d:4"><b>gpt-4o-mini</b><small>strict JSON schema</small></div>
+    <div class="nd node judge rise" style="left:610px;width:300px;--d:6"><b>원문 대조 검증</b><small>applyAiResult</small></div>
+    <div class="nd node rise" style="left:980px;width:156px;--d:8"><b>원장</b><small>통과한 것만</small></div>
+    <div class="fields" style="left:290px;width:250px"><span class="pill mono rise" style="--d:6">is_payment</span><span class="pill mono rise" style="--d:7">amount_krw</span><span class="pill mono rise" style="--d:8">merchant</span><span class="pill mono rise" style="--d:9">시각</span></div>
+    <div class="checks" style="left:610px;width:300px">
+      <div class="ck rise" style="--d:10"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>금액이 원문에 있다</div>
+      <div class="ck rise" style="--d:12"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>2천만원 이하</div>
+      <div class="ck rise" style="--d:14"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>가게가 없으면 ‘가맹점 미상’</div>
+    </div>
+  </div>
+  <div class="ai-cost rise" style="--d:16"><span class="pill">정상 양식 · 광고는 AI를 부르지 않는다 → 비용은 드물게 한 번</span></div>
+  <aside class="notes">
+    <p>규칙이 형식을 못 알아본 문자만 AI로 보냅니다. gpt-4o-mini에 엄격한 JSON 스키마를 줘서 결제인지, 금액, 가게, 시각 같은 <b>필드만 뽑게</b> 하고, 판단은 코드가 합니다.</p>
+    <p>금액은 원문 숫자에 실제로 있어야 인정해서 <b>AI가 없는 지출을 지어내지 못하게</b> 했고, 2천만원이 넘으면 거부하고, 가게 이름이 원문에 없으면 '가맹점 미상'으로 둡니다. 카드냐 은행이냐, 본인 이체냐 같은 건 코드가 정합니다.</p>
+    <p>정상 양식이나 광고는 AI를 부르지 않아서 비용은 아주 가끔 한 번입니다. 남은 약점도 있습니다. 금액 검증이 부분 문자열 비교라서, 누적액 안에 우연히 들어 있는 숫자도 통과할 수 있습니다.</p>
+  </aside>
+</section>
+
+<!-- 20 해외결제 -->
+<section class="slide" id="s-fx" data-title="원화 없는 해외결제" data-act="2막 · 뱅크샐러드 + 문자">
+  <header class="hd"><div class="kicker rise">첫 실제 문자 · 9/24 21:31</div><h2 class="h2 rise" style="--d:1">원화 없는 <span class="blue">해외결제</span></h2></header>
+  <div class="bubble-wrap">
+    <div class="bubble-meta rise" style="--d:1">문자 메시지 · 오후 9:31</div>
+    <div class="typing"><i></i><i></i><i></i></div>
+    <div class="bubble late">
+      <span class="ln">[Web발신]</span>
+      <span class="ln">현대 네이버 해외승인</span>
+      <span class="ln">김*섭님</span>
+      <span class="ln">09/24 21:31</span>
+      <span class="ln sweep" style="--sd:2.1s">USD 22.12</span>
+      <span class="ln">RAILWAY</span>
+    </div>
+  </div>
+  <div class="fx-r">
+    <div class="fx-usd rise" style="--d:14">USD 22.12<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></div>
+    <div class="fx-krw rise" style="--d:16"><div class="num"><span data-count="30189" data-delay="1700">30,189</span><span class="u">원</span></div><span class="pill blue lg">추정</span></div>
+    <div class="fx-rate rise" style="--d:18">1 USD = 1,364.77원 · 당일 환율 · 하루 캐시</div>
+  </div>
+  <div class="fx-fun rise" style="--d:22"><span class="pill">첫 문자가 하필 이 서버의 호스팅비</span></div>
+  <aside class="notes">
+    <p>전환한 날 밤 9시 31분에 처음 들어온 실제 문자가 <b>해외결제</b>였습니다. 원화 금액 없이 달러만 찍혀 있었죠.</p>
+    <p>처음에는 원화가 없어서 버렸는데, 해외결제도 반영하고 환율은 당일 것으로 하자고 정했습니다. 파서가 '환율이 필요하다'고 돌려주면 n8n이 환율을 받아 다시 부르는 구조라, 파서는 순수 함수로 남습니다. 환율은 하루 단위로 캐시하고, 한 곳이 실패하면 다른 곳을 씁니다.</p>
+    <p>나중에 뱅크샐러드에 실제 원화 청구가 올라오면, 열흘 안에서 가게 이름이 겹치거나 금액이 5% 안이면 짝지어 추정액을 뺍니다.</p>
+    <p>공교롭게도 이 첫 문자가 이 프로젝트의 서버비, <b>Railway</b>였습니다. 8월에 9,274원이던 게 9월엔 22.12달러였어요.</p>
+  </aside>
+</section>
+
+<!-- 21 두 원장 합치기 -->
+<section class="slide" id="s-merge" data-title="중복 계산되진 않겠지?" data-act="2막 · 뱅크샐러드 + 문자">
+  <header class="hd"><div class="kicker rise">worker/src/merge.js</div><h2 class="h2 rise" style="--d:1">“중복 계산되진 않겠지?”</h2></header>
+  <div class="mg">
+    <svg viewBox="0 0 1136 300" aria-hidden="true">
+      <path class="draw" pathLength="1" style="--d:6" d="M380,77 H660" stroke="var(--blue)" stroke-width="2" fill="none"/>
+      <path class="draw" pathLength="1" style="--d:8" d="M380,139 H660" stroke="var(--blue)" stroke-width="2" fill="none"/>
+      <path class="draw" pathLength="1" style="--d:10" d="M380,201 H660" stroke="var(--blue)" stroke-width="2" stroke-dasharray="1" fill="none"/>
+    </svg>
+    <div class="card rise" style="left:0;width:380px;--d:2"><h4>뱅크샐러드 <span>기간 안 = 정답</span></h4>
+      <div class="row"><span class="d">9/17</span>컬리멤버십<span class="a">1,900</span></div>
+      <div class="row"><span class="d">9/23</span>월세<span class="a">600,000</span></div>
+      <div class="row"><span class="d">9/24</span>Railway<span class="a">30,180</span></div>
+      <div class="row empty"><span class="d">—</span>아직 동기화 전</div>
+    </div>
+    <div class="card rise" style="left:660px;width:340px;--d:4;overflow:visible"><h4>결제 문자</h4>
+      <div class="row drop" style="--d:0"><span class="d">9/17</span>승인<span class="a">1,900</span><span class="tag pill">짝 → 버림</span></div>
+      <div class="row drop" style="--d:1"><span class="d">9/23</span>출금<span class="a">600,000</span><span class="tag pill">짝 → 버림</span></div>
+      <div class="row drop" style="--d:2"><span class="d">9/24</span>USD 22.12<span class="a">≈30,189</span><span class="tag pill">짝 → 버림</span></div>
+      <div class="row keep"><span class="d">방금</span>승인<span class="a">13,200</span><span class="tag pill solid">유지</span></div>
+    </div>
+    <span class="mlab rise" style="left:520px;top:77px;--d:8">같은 금액 · ±1일</span>
+    <span class="mlab rise" style="left:520px;top:139px;--d:10">같은 금액 · ±1일</span>
+    <span class="mlab rise" style="left:520px;top:201px;--d:12">±10일 · 5% 이내</span>
+    <span class="mlab rise" style="left:520px;top:263px;--d:14;color:var(--ink-3)">짝 없음 · 24시간 안</span>
+  </div>
+  <div class="mg-b rise" style="--d:16"><span class="pill">체크카드 · 5분 안 카드 + 은행 문자 → 은행 쪽 버림</span><span class="pill">내보내기 이전 페이 충전 문자 → 버림</span></div>
+  <aside class="notes">
+    <p>계기는 제 질문 한 줄이었습니다. <b>“문자와 뱅크샐러드가 중복 계산되진 않겠지?”</b></p>
+    <p>규칙은 이렇습니다. 내보내기 기간 안에서는 뱅크샐러드가 정답이고, 문자는 금액이 같고 날짜가 하루 안인 행과 짝지어 버립니다. 짝이 없는 문자는 내보낸 시각 24시간 전 이후 것만 남깁니다. 뱅크샐러드 동기화가 늦을 수 있어서요.</p>
+    <p>체크카드는 카드 문자와 은행 문자가 같이 와서, 같은 금액 같은 날 5분 안이면 은행 쪽을 버립니다. 해외결제 추정액은 아까 말씀드린 열흘, 5% 규칙입니다. 페이 충전 문자는 뱅크샐러드 결제액과 금액이 달라서, 내보내기 이전 것이면 짝이 없어도 버립니다.</p>
+    <p>남은 위험도 있습니다. 내보내기 직전 24시간 안의 문자가 할인이나 포인트 분할로 금액이 다르게 기록되면, 다음 내보내기 전까지 잠깐 중복될 수 있습니다. 다음 내보내기 때 정리됩니다.</p>
+  </aside>
+</section>
+
+<!-- 22 로직 정본 -->
+<section class="slide" id="s-gen" data-title="n8n 코드는 손으로 쓰지 않는다" data-act="2막 · 뱅크샐러드 + 문자">
+  <header class="hd"><div class="kicker rise">로직 정본은 한 곳</div><h2 class="h2 rise" style="--d:1">n8n 코드는 <span class="blue">손으로 쓰지 않는다</span></h2></header>
+  <div class="gn">
+    <svg viewBox="0 0 1136 420" aria-hidden="true">
+      <g stroke="var(--line-2)" stroke-width="1.5" fill="none">
+        <path d="M250,40 C345,40 345,200 440,200"/><path d="M250,92 C345,92 345,200 440,200"/><path d="M250,144 C345,144 345,200 440,200"/><path d="M250,196 C345,196 345,200 440,200"/><path d="M250,248 C345,248 345,200 440,200"/><path d="M250,300 C345,300 345,200 440,200"/><path d="M250,352 C345,352 345,200 440,200"/>
+      </g>
+      <g stroke="var(--blue-3)" stroke-width="1.5" fill="none">
+        <path d="M700,200 C795,200 795,28 890,28"/><path d="M700,200 C795,200 795,74 890,74"/><path d="M700,200 C795,200 795,120 890,120"/><path d="M700,200 C795,200 795,166 890,166"/><path d="M700,200 C795,200 795,212 890,212"/><path d="M700,200 C795,200 795,258 890,258"/><path d="M700,200 C795,200 795,304 890,304"/><path d="M700,200 C795,200 795,350 890,350"/>
+      </g>
+      <g stroke="var(--blue)" stroke-width="2" fill="none" class="flow"><path d="M250,144 C345,144 345,200 440,200"/><path d="M700,200 C795,200 795,120 890,120"/><path d="M250,300 C345,300 345,200 440,200"/><path d="M700,200 C795,200 795,304 890,304"/></g>
+    </svg>
+    <span class="gcap" style="left:0">worker/src · 테스트가 있는 정본</span>
+    <span class="gcap" style="left:890px">n8n Code 노드 8개 · 생성물</span>
+    <div class="md node rise" style="top:20px;--d:2">categories.js</div>
+    <div class="md node rise" style="top:72px;--d:3">normalize.js</div>
+    <div class="md node rise" style="top:124px;--d:4">banksalad.js</div>
+    <div class="md node rise" style="top:176px;--d:5">sms.js</div>
+    <div class="md node rise" style="top:228px;--d:6">aggregate.js</div>
+    <div class="md node rise" style="top:280px;--d:7">merge.js</div>
+    <div class="md node rise" style="top:332px;--d:8">marks.js</div>
+    <div class="sc pop" style="--d:9"><code>build_banksalad_node.py</code>
+      <span class="ck"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>못 벗긴 import / export</span>
+      <span class="ck"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>겹치는 최상위 이름</span>
+      <span class="ck"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>문법 오류</span>
+    </div>
+    <span class="tests pill blue rise" style="--d:11">npm test · 90개 통과</span>
+    <div class="nn rise" style="top:10px;--d:10">원장 갱신 · 집계</div>
+    <div class="nn rise" style="top:56px;--d:11">캐시에서 읽기</div>
+    <div class="nn rise" style="top:102px;--d:12">문자 반영</div>
+    <div class="nn rise" style="top:148px;--d:13">AI 결과 반영</div>
+    <div class="nn rise" style="top:194px;--d:14">예산 저장</div>
+    <div class="nn rise" style="top:240px;--d:15">표시 저장</div>
+    <div class="nn rise" style="top:286px;--d:16">zip 풀기</div>
+    <div class="nn rise" style="top:332px;--d:17">첨부 정보</div>
+  </div>
+  <aside class="notes">
+    <p>로직 정본은 한 곳입니다. <b>n8n 노드 코드를 손으로 쓰지 않습니다.</b></p>
+    <p>테스트가 있는 worker/src의 모듈 일곱 개를 의존 순서대로 이어 붙이고, Gmail이나 zip, 환율 같은 n8n 전용 어댑터를 붙여서 Code 노드 여덟 개를 생성합니다. 계기는 CODEF 시절, 카테고리 규칙을 n8n에 손으로 복제했다가 한쪽만 고쳐서 결과가 갈라진 경험이었습니다.</p>
+    <p>스크립트는 라이브에 접속하기 전에 멈추는 검사를 합니다. 벗기지 못한 import와 export, 파일끼리 겹치는 최상위 이름, 문법 오류요. 함수 이름이 겹치면 문법 오류 없이 뒤엣것이 조용히 덮어쓰기 때문에 따로 검사합니다.</p>
+    <p>다만 없어진 함수를 부르는 실행 오류는 못 잡아서, 반영 전에 가짜 n8n 환경에서 생성된 노드를 실제로 돌려 봅니다.</p>
+  </aside>
+</section>
+
+<!-- 23 입구 -->
+<section class="slide" id="s-hooks" data-title="입구 다섯, 모양은 하나" data-act="2막 · 뱅크샐러드 + 문자">
+  <header class="hd"><div class="kicker rise">워크플로우 하나 · 노드 45개</div><h2 class="h2 rise" style="--d:1">입구 다섯, <span class="blue">모양은 하나</span></h2></header>
+  <div class="hk">
+    <div class="hk-r rise" style="--d:2"><span class="m get">GET</span><code>/expense-summary</code><span>요약 · 매번 계산</span></div>
+    <div class="hk-r rise" style="--d:3"><span class="m">POST</span><code>/expense-import</code><span>뱅크샐러드 불러오기</span></div>
+    <div class="hk-r rise" style="--d:4"><span class="m">POST</span><code>/expense-sms</code><span>결제 문자</span></div>
+    <div class="hk-r rise" style="--d:5"><span class="m">POST</span><code>/expense-budget</code><span>이번 달 예산</span></div>
+    <div class="hk-r rise" style="--d:6"><span class="m">POST</span><code>/expense-marks</code><span>받은 돈 · 고정비</span></div>
+  </div>
+  <div class="ch">
+    <svg viewBox="0 0 388 420" aria-hidden="true">
+      <path d="M105,26 V394" stroke="var(--line-2)" stroke-width="2" fill="none"/>
+      <path d="M210,210 H280" stroke="var(--ink-4)" stroke-width="2" stroke-dasharray="4 5" fill="none"/>
+      <g style="fill:var(--blue)"><circle r="6"><animateMotion dur="2.6s" repeatCount="indefinite" path="M105,26 V394"/></circle></g>
+    </svg>
+    <div class="nd node rise" style="top:0;--d:4">웹훅</div>
+    <div class="nd node rise" style="top:92px;--d:5">설정값 · 토큰</div>
+    <div class="nd node gate rise" style="top:184px;--d:6">인증 IF</div>
+    <div class="nd node rise" style="top:276px;--d:7">Code 노드</div>
+    <div class="nd node rise" style="top:368px;--d:8">응답</div>
+    <div class="deny rise" style="top:184px;--d:9">401</div>
+  </div>
+  <aside class="notes">
+    <p>n8n 쪽 입구는 다섯 개입니다. 요약을 주는 GET 하나, 그리고 뱅크샐러드 불러오기, 결제 문자, 예산, 받은 돈과 고정비 표시를 받는 POST 네 개입니다.</p>
+    <p>모양은 전부 같습니다. <b>웹훅, 토큰 설정, 인증, Code, 응답.</b> 인증은 토큰이 일치하고 비어 있지 않은지 보고, 실패하면 401입니다.</p>
+    <p>원장은 n8n의 워크플로우 정적 데이터에 저장하는데, 두 실행이 몇 초 안에 겹치면 늦게 끝난 쪽이 덮어쓰는 한계가 있습니다. 확률이 낮아서 감수하고 있습니다.</p>
+  </aside>
+</section>
+
+<!-- 24 계약 -->
+<section class="slide" id="s-json" data-title="요약 JSON은 앱과의 계약" data-act="2막 · 뱅크샐러드 + 문자" data-pairs="4">
+  <header class="hd"><div class="kicker rise">aggregate.js ⇄ Models.swift</div><h2 class="h2 rise" style="--d:1">요약 JSON = <span class="blue">앱과의 계약</span></h2></header>
+  <div class="js rise" style="--d:2"><span class="ln">{</span><span class="ln" data-pair="1">  <span class="k">"total"</span>: <span class="v">2148200</span>,</span><span class="ln">  <span class="k">"widgetTotal"</span>: <span class="v">1548200</span>,</span><span class="ln" data-pair="2">  <span class="k">"byDay"</span>: [<span class="v">0</span>, <span class="v">98030</span>, <span class="v">2000</span>, …],</span><span class="ln" data-pair="3">  <span class="k">"projectedMonth"</span>: <span class="v">2428703</span>,</span><span class="ln" data-pair="4">  <span class="k">"budget"</span>: <span class="v">2300000</span>,</span><span class="ln">  <span class="k">"transactions"</span>: […],</span><span class="ln">  <span class="k">"monthlyTotals"</span>: […],</span><span class="ln">  <span class="k">"stale"</span>: <span class="v">false</span></span><span class="ln">}</span></div>
+  <div class="js-b rise" style="--d:6"><span class="pill blue">새 필드는 옵셔널</span><span class="pill">한 건씩 느슨하게 읽기</span></div>
+  <div class="phone up" style="--w:262px;--d:3">
+    <div class="scr"><img src="shots/main.jpg" alt="앱 메인 화면: 이번 달 지출 2,148,200원, 누적 그래프, 건수·하루 평균·이달 예상, 예산 막대, 캘린더">
+      <i class="hl" data-pair="1" style="--x:6.5%;--y:24.6%;--hw:55%;--hh:5.2%"></i>
+      <i class="hl" data-pair="2" style="--x:7.5%;--y:30.8%;--hw:85%;--hh:15.2%"></i>
+      <i class="hl" data-pair="3" style="--x:64.5%;--y:46.6%;--hw:28%;--hh:5.2%"></i>
+      <i class="hl" data-pair="4" style="--x:6.5%;--y:52%;--hw:87%;--hh:4.8%"></i>
+    </div>
+  </div>
+  <aside class="notes">
+    <p>요약 JSON이 <b>앱과의 계약</b>입니다. 서버의 aggregate.js가 만들고 앱의 Models.swift가 읽죠. 오른쪽 화면에서 total은 합계, byDay는 그래프, projectedMonth는 이달 예상, budget은 예산 막대가 됩니다.</p>
+    <p>규칙은 세 가지입니다. 새 필드는 항상 옵셔널이라, 옛 서버 응답도 새 서버 응답도 앱이 죽지 않습니다. 거래는 한 건 단위로 느슨하게 읽어서, 문자나 AI나 엑셀 중 어느 경로에서 온 한 건이 이상해도 나머지는 읽힙니다. 그리고 필드를 바꾸면 양쪽을 같이 고친다는 걸 CLAUDE.md에 규칙으로 적어 뒀습니다.</p>
+  </aside>
+</section>
+
+<!-- 25 3막 -->
+<section class="slide tone-blue divider" id="s-act3" data-title="3막 · 앱 기능" data-act="3막">
+  <div class="dv-no">03</div>
+  <div class="dv-txt">
+    <div class="kicker rise">3막 · 9/13 — 9/27</div>
+    <h2 class="dv-title rise" style="--d:1">앱 기능</h2>
+    <p class="dv-sub rise" style="--d:2">메인 하나, 아이콘 넷</p>
+  </div>
+  <aside class="notes"><p>3막, 앱 기능입니다. 9월 13일부터 27일까지 만든 화면들이에요.</p></aside>
+</section>
+
+<!-- 26 화면 한눈에 -->
+<section class="slide" id="s-screens" data-title="메인 하나 + 아이콘 넷" data-act="3막 · 앱">
+  <header class="hd"><div class="kicker rise">SwiftUI + WidgetKit · 실제 화면</div><h2 class="h2 rise" style="--d:1">메인 하나 + 아이콘 넷</h2></header>
+  <div class="scr-set">
+    <div class="sw up" style="left:71px;top:318px;--d:4"><span class="pill">카테고리</span><div class="phone" style="--w:186px;transform:rotate(-5deg)"><div class="scr"><img src="shots/categories.jpg" alt="카테고리 화면: 도넛 차트와 카테고리별 금액"></div></div></div>
+    <div class="sw up" style="left:288px;top:280px;--d:2"><span class="pill">받은 돈</span><div class="phone" style="--w:210px;transform:rotate(-2.5deg)"><div class="scr"><img src="shots/deposits.jpg" alt="받은 돈 화면: 체크한 입금 두 건, 합계 −125,000원"></div></div></div>
+    <div class="sw c up" style="left:515px;top:252px;--d:0"><span class="pill solid">메인</span><div class="phone" style="--w:236px"><div class="scr"><img src="shots/main.jpg" alt="메인 화면"></div></div></div>
+    <div class="sw up" style="left:768px;top:280px;--d:2"><span class="pill">고정비</span><div class="phone" style="--w:210px;transform:rotate(2.5deg)"><div class="scr"><img src="shots/fixed.jpg" alt="고정비 화면: 8개 중 6개 완료, 729,680원"></div></div></div>
+    <div class="sw up" style="left:1011px;top:318px;--d:4"><span class="pill">월별 지출</span><div class="phone" style="--w:186px;transform:rotate(5deg)"><div class="scr"><img src="shots/months.jpg" alt="월별 지출 화면: 최근 12개월 막대그래프"></div></div></div>
+  </div>
+  <aside class="notes">
+    <p>앱은 <b>메인 화면 하나와 오른쪽 위 아이콘 네 개</b>로 되어 있습니다. 메인은 요약 카드, 캘린더, 최근 내역 순서이고, 아이콘은 카테고리, 받은 돈, 고정비, 설정입니다. 요약 카드의 기간 태그를 누르면 월별 지출이 나오고요.</p>
+    <p>카드 디자인은 amicro라는 차트 사이트를 참고했습니다. 작은 제목에 알약 모양 태그, 큰 숫자, 안쪽 차트 칸, 고정폭 숫자.</p>
+    <p>지금 보이는 화면은 전부 실제 앱을 시뮬레이터에서 찍은 것이고, 이름만 가렸습니다. 마우스를 올리면 하나씩 들어 올려 볼 수 있습니다.</p>
+  </aside>
+</section>
+
+<!-- 27 누적 그래프 -->
+<section class="slide" id="s-curve" data-title="누적 지출과 지난달 비교선" data-act="3막 · 앱">
+  <div class="cv-h">
+    <div class="kicker rise">9월 1–27일 · 누적 지출</div>
+    <div class="num rise" style="--d:1"><span class="sg">−</span><span data-count="1270242" data-delay="500" data-dur="1700">1,270,242</span><span class="u">원</span></div>
+    <div class="lab rise" style="--d:2">지난달 이맘때보다 적게</div>
+  </div>
+  <div class="legend rise" style="--d:3"><span><i></i>9월</span><span><i class="g"></i>8월</span><span><i class="b"></i>예산 목표 230만</span></div>
+  <div class="chart" id="curveChart" data-interactive></div>
+  <aside class="notes">
+    <p>메인 요약 카드의 그래프입니다. 진한 선이 9월 누적, 회색 선이 8월 같은 날짜까지의 누적, 점선이 예산 230만원을 향하는 목표선입니다.</p>
+    <p>앱에서는 그래프를 누르고 끌면 그 날짜의 누적과 그날 쓴 돈, 지난달 같은 날이 나오는데, 여기서도 마우스를 올려 보실 수 있습니다. 23일에 크게 뛰는 게 월세입니다.</p>
+    <p>오늘 기준으로 <b>지난달 이맘때보다 122만원 적게</b> 썼습니다.</p>
+  </aside>
+</section>
+
+<!-- 28 캘린더 -->
+<section class="slide" id="s-cal" data-title="캘린더와 카테고리" data-act="3막 · 앱">
+  <header class="hd"><div class="kicker rise">캘린더 · 카테고리</div><h2 class="h2 rise" style="--d:1">많이 쓴 날일수록 <span class="blue">진하게</span></h2></header>
+  <div class="cal" data-interactive>
+    <div class="cal-w"><span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span></div>
+    <div class="cal-g" id="calGrid"></div>
+    <div class="cal-note rise" style="--d:12"><span class="pill blue">가장 진한 23일 = 월세 60만원</span></div>
+  </div>
+  <div class="cal-stats">
+    <div class="rise" style="--d:6"><div class="num"><span data-count="21" data-delay="600">21</span><span class="u">개</span></div><div class="lab">이번 달 카테고리</div></div>
+    <div class="rise" style="--d:8"><div class="num">8<span class="u">색</span></div><div class="lab">자주 쓰는 것은 색 고정</div></div>
+  </div>
+  <div class="phone up" style="--w:270px;--d:3"><div class="scr"><img src="shots/categories.jpg" alt="카테고리 화면: 이번 달 합계 214.8만, 주거/공과금 600,000원, 쇼핑 461,884원 등 21개"></div></div>
+  <aside class="notes">
+    <p>캘린더는 <b>많이 쓴 날일수록 진하게</b> 칠합니다. 날짜를 누르면 그날 전체 내역이 달력 아래 펼쳐집니다. 23일의 진한 칸이 월세예요. 칸에 마우스를 올리면 금액이 보입니다.</p>
+    <p>카테고리는 가게 이름 규칙으로 분류하고, 못 맞추면 뱅크샐러드의 대분류를 빌립니다. 이번 달은 21개 카테고리가 나왔습니다.</p>
+    <p>자주 나오는 여덟 개는 색을 고정했는데, 해시로만 색을 고르면 주거/공과금과 쇼핑이 둘 다 빨강이 되는 일이 있었기 때문입니다.</p>
+  </aside>
+</section>
+
+<!-- 29 고정비 -->
+<section class="slide" id="s-fixed" data-title="고정비는 가게 이름으로" data-act="3막 · 앱">
+  <div class="phone up" style="--w:290px;--d:1"><div class="scr"><img src="shots/fixed.jpg" alt="고정비 화면: 월세·통신비·핸드폰 요금·IoT·Railway·컬리 완료, 관리비·쿠팡 와우 예정"></div></div>
+  <div class="fx">
+    <div class="kicker rise">고정비 · categories.js</div>
+    <h2 class="h2 rise" style="--d:1">카테고리가 아니라<br><span class="blue">가게 이름</span>으로</h2>
+    <div class="big rise" style="--d:3"><span class="num"><span data-count="6" data-delay="500">6</span></span><span class="num of">/8</span></div>
+    <div class="lab rise" style="--d:4">이번 달 나감 · 729,680원</div>
+    <div class="segs rise" style="--d:4"><i style="--i:0"></i><i style="--i:1"></i><i style="--i:2"></i><i style="--i:3"></i><i style="--i:4"></i><i style="--i:5"></i><i class="todo"></i><i class="todo"></i></div>
+    <div class="fx-rules">
+      <span class="pill rise" style="--d:8">카카오페이 핸드폰 요금 → 금액 6–8만원으로 구분</span>
+      <span class="pill rise" style="--d:9">안 나간 항목 → 지난달 실제 금액으로 예상</span>
+      <span class="pill blue rise" style="--d:10">지출 내역에서 골라 추가 → 매달 반복</span>
+    </div>
+  </div>
+  <aside class="notes">
+    <p>고정비는 <b>카테고리가 아니라 가게 이름</b>으로 잡습니다. 목록은 8월 실제 결제내역을 한 줄씩 보면서 확정했고, 이 서버비 Railway도 고정비로 넣었습니다.</p>
+    <p>계좌 적요에 '카카오페이'만 찍히는 핸드폰 요금은 6만에서 8만원이라는 금액 범위로 다른 카카오페이 결제와 구분합니다. 아직 안 나간 항목은 지난달 같은 항목의 실제 결제액으로 예상합니다.</p>
+    <p>그리고 지출 내역에서 결제를 체크하면 그 가게가 매달 고정비가 되게 했습니다. 같은 달에 같은 가게 결제가 여럿이면 고른 금액과 가장 가까운 것 하나를 잡습니다. 이번 달은 여덟 개 중 여섯 개가 나갔고 <b>72만 9,680원</b>입니다.</p>
+  </aside>
+</section>
+
+<!-- 30 받은 돈 -->
+<section class="slide" id="s-back" data-title="받은 돈은 체크한 것만" data-act="3막 · 앱">
+  <div class="bk">
+    <div class="kicker rise">받은 돈</div>
+    <h2 class="h2 rise" style="--d:1">“친구 몫까지 결제했다면?”</h2>
+    <div class="num rise" style="--d:3">−<span data-count="125000" data-delay="500">125,000</span><span class="u">원</span></div>
+    <div class="lab rise" style="--d:4">체크한 입금만 지출에서 뺌</div>
+    <div class="bk-rules">
+      <div class="rise" style="--d:6"><i>01</i>자동으로 빼지 않기</div>
+      <div class="rise" style="--d:7"><i>02</i>‘돌려받은 돈’ 한 줄로</div>
+      <div class="rise" style="--d:8"><i>03</i>금액 + 날짜 ±1일로 기억</div>
+    </div>
+  </div>
+  <div class="phone up" style="--w:290px;--d:2"><div class="scr"><img src="shots/deposits.jpg" alt="받은 돈 화면: 허* 50,000원, 이*규 75,000원 체크, 숨긴 입금 11건"><i class="tap" style="--x:10.9%;--y:35.4%;--td:1.4s"></i><i class="tap" style="--x:10.9%;--y:41.3%;--td:2.9s"></i></div></div>
+  <aside class="notes">
+    <p>“친구 몫까지 결제하고 돈을 돌려받는 경우는?”이라는 질문에서 나온 화면입니다. 이번 달 입금 목록에서 <b>제가 체크한 입금만</b> 지출에서 뺍니다. 환불이나 월급도 입금이라 자동으로 빼는 건 위험했어요.</p>
+    <p>뺀 돈은 원래 결제의 카테고리에서 빼지 않고 '돌려받은 돈'이라는 음수 한 줄로 넣었습니다. 그래서 합계, 카테고리, 캘린더, 위젯이 따로 계산할 필요 없이 한 번에 맞습니다.</p>
+    <p>체크는 입금 ID가 아니라 금액과 날짜 하루 안으로 기억합니다. 문자로 먼저 들어온 입금이 나중에 뱅크샐러드 행으로 바뀌어도 체크가 풀리지 않게요. 월급은 목록에 아예 안 올리고, 월급을 내 다른 계좌로 옮긴 같은 금액도 뺍니다.</p>
+  </aside>
+</section>
+
+<!-- 31 사라진 송금 -->
+<section class="slide" id="s-miss" data-title="짐작한 필터가 송금을 버렸다" data-act="3막 · 앱" data-steps="1">
+  <header class="hd"><div class="kicker rise">실제 엑셀 행 · 9/17</div><h2 class="h2 rise" style="--d:1">“자꾸 누락된 이유가 뭐지?”</h2></header>
+  <div class="rule rise" style="--d:2"><div class="swap"><span data-step-out="1"><span class="pill mono">짐작한 규칙</span> 페이 머니로 들어온 이체 = 충전 → 버림</span><span data-step="1"><span class="pill mono solid">실제 파일</span> 충전은 이미 ‘내계좌이체’로 따로 표시돼 있었다</span></div></div>
+  <table class="sheet rise" style="--d:3">
+    <thead><tr><th class="rn"></th><th>타입</th><th>대분류</th><th>결제수단</th><th>내용</th><th style="text-align:right">금액</th><th class="res">결과</th></tr></thead>
+    <tbody>
+      <tr class="r1"><td class="rn">1</td><td>이체</td><td>이체</td><td>카카오페이 머니</td><td>이*규</td><td class="n">75,000</td><td class="res"><div class="swap"><span data-step-out="1" class="pill">버림</span><span data-step="1" class="pill solid">친구 송금 → 받은 돈</span></div></td></tr>
+      <tr class="r2"><td class="rn">2</td><td>이체</td><td>내계좌이체</td><td>카카오페이 머니</td><td>김*섭</td><td class="n">64,290</td><td class="res"><div class="swap"><span data-step-out="1" class="pill">버림</span><span data-step="1" class="pill blue">충전 → 숨긴 입금</span></div></td></tr>
+    </tbody>
+  </table>
+  <div class="m-b" data-step="1">
+    <div><div class="num">162<span class="u">행</span></div><div class="lab">실제 엑셀에 새 규칙을 먼저</div></div>
+    <div><div class="num">11<span class="u">건</span></div><div class="lab">숨긴 입금 · 이유 태그와 함께</div></div>
+  </div>
+  <aside class="notes">
+    <p>“자꾸 누락된 이유가 뭐지?” 친구가 카카오페이로 보낸 돈이 받은 돈 목록에 안 떴습니다.</p>
+    <p>처음 규칙은 <b>'페이 머니로 들어온 이체는 계좌에서 충전한 돈'</b>이라는 짐작이었고, 그래서 전부 버리고 있었어요.</p>
+    <p>(→) 실제 파일을 열어 보니 충전은 뱅크샐러드가 이미 '내계좌이체'로 따로 표시해 주고 있었습니다. 고친 건 두 가지입니다. 규칙을 실제 파일에 맞췄습니다. 불러오기 실행 기록에 남은 엑셀 162행을 꺼내 새 규칙을 먼저 돌려 보고 반영했어요.</p>
+    <p>그리고 <b>걸러낸 입금을 버리지 않게</b> 했습니다. 충전, 내 계좌끼리, 자산 등록이라는 이유를 붙여 '숨긴 입금'으로 접어 보여줍니다. 규칙이 또 틀려도 조용히 사라지지 않고, 거기서도 체크할 수 있습니다.</p>
+  </aside>
+</section>
+
+<!-- 32 이달 예상 -->
+<section class="slide" id="s-proj" data-title="이달 예상: 월세를 30번 세지 않기" data-act="3막 · 앱">
+  <header class="hd"><div class="kicker rise">aggregate.js · projectedMonth</div><h2 class="h2 rise" style="--d:1">월세를 <span class="blue">30번</span> 세지 않기</h2></header>
+  <div class="old">
+    <span class="tagl rise" style="--d:2">예전</span>
+    <div class="f rise" style="--d:2">하루 평균 × 이달 날수</div>
+    <div class="ex rise" style="--d:3">3일에 월세 60만원이 나가면<br>630,000 ÷ 3 × 30 =</div>
+    <div class="num strike rise" style="--d:4;--sd:1.6s">6,300,000<span class="u">원</span></div>
+  </div>
+  <div class="led">
+    <span class="tagl b rise" style="--d:3">지금 · 9/27 기준</span>
+    <div class="r rise" style="--d:4"><span>합계</span><b data-count="2148200" data-delay="400">2,148,200</b></div>
+    <div class="r rise" style="--d:6"><span>이미 나간 고정비</span><b>−<span data-count="729680" data-delay="700">729,680</span></b></div>
+    <div class="r sub rise" style="--d:8"><span>생활비 ÷ 27일 × 30일</span><b data-count="1576133" data-delay="1000">1,576,133</b></div>
+    <div class="r rise" style="--d:10"><span>고정비 전체<small>안 나간 것은 예상액</small></span><b>+<span data-count="852570" data-delay="1300">852,570</span></b></div>
+    <div class="r tot rise" style="--d:13"><span>이달 예상</span><b data-count="2428703" data-delay="1700" data-dur="1500">2,428,703</b></div>
+  </div>
+  <aside class="notes">
+    <p>이달 예상 계산도 바꿨습니다. 예전에는 하루 평균에 이달 날수를 곱했는데, 3일에 월세 60만원이 나가면 한 달 예상이 630만원이 됩니다. <b>월세를 서른 번 세는 거죠.</b></p>
+    <p>지금은 합계에서 이미 나간 고정비를 빼고 생활비만 하루 평균을 내서 이달 날수를 곱한 뒤, 이번 달 고정비 전체를 더합니다. 아직 안 나간 고정비는 예상액으로요.</p>
+    <p>오늘 기준으로 계산하면 <b>242만 8,703원</b>입니다. 예전 방식은 238만 6,889원이라 말일이 가까운 지금은 차이가 작지만, 월초 1~2주에는 크게 흔들렸습니다. 예산 초과 판단도 이 값 기준으로 바꿨습니다.</p>
+  </aside>
+</section>
+
+<!-- 33 불러오기 버튼 -->
+<section class="slide" id="s-import" data-title="시간별 확인 대신 버튼 하나" data-act="3막 · 앱" data-steps="1">
+  <header class="hd"><div class="kicker rise">POST /expense-import</div><h2 class="h2 rise" style="--d:1">“방금 내보냈는데 왜 안 보이지?”</h2></header>
+  <div class="rail-wrap">
+    <div class="rail">
+      <div class="t rise" style="--d:2"><b>12:00</b><span>서버 정기 확인</span></div>
+      <div class="t rise" style="--d:3"><b>12:50</b><span>뱅크샐러드 내보냄</span></div>
+      <div class="t miss rise" style="--d:4"><b>12:51</b><span>앱에 안 보임</span></div>
+      <div class="gap rise" style="--d:5">2시간 넘게 기다림</div>
+      <div class="t rise" style="--d:6"><b>15:00</b><span>다음 정기 확인</span></div>
+    </div>
+  </div>
+  <div class="kill" data-step="1"><span class="pill solid lg">정기 확인 → 없앰</span><span class="lab">자정 · 월초는 요약을 매번 다시 계산해서 해결</span></div>
+  <div class="btn-n" data-step="1"><div class="num"><span data-count="1.9" data-dec="1">1.9</span><span class="u">초</span></div><span class="lab">버튼 → 메일 읽기 → 새 요약</span></div>
+  <div class="phone up" style="--w:270px;--d:2"><div class="scr"><img src="shots/main.jpg" alt="메인 화면의 뱅크샐러드 불러오기 버튼"><i class="hl hl-btn" style="--x:57.5%;--y:58.6%;--hw:35.5%;--hh:3.8%"></i><div data-step="1" style="position:absolute;inset:0"><i class="tap" style="--x:75%;--y:60.5%;--td:.4s"></i></div></div></div>
+  <aside class="notes">
+    <p>“방금 내보냈는데 왜 갱신이 안 되지?” 원래는 서버가 하루 여섯 번, 9시, 12시, 15시, 18시, 21시, 23시에 메일을 확인했습니다. 12시 50분에 내보내면 15시까지 안 보였죠.</p>
+    <p>(→) 그래서 제가 '앱에서 불러오기 버튼을 눌러서 동작시키면 어때?'라고 제안했고, 그렇게 바꿨습니다. 버튼을 누르면 서버가 그 자리에서 메일을 읽고 새 요약을 돌려줍니다. <b>1.9초.</b> 새 메일이 아직 안 왔으면 지난 파일을 다시 읽고 '새 내보내기 메일이 아직 없어요'라고 알려줍니다.</p>
+    <p>시간별 확인이 없어지면 자정이나 월초에 요약이 안 바뀌는 문제가 생겨서, 요약 GET이 요청마다 원장에서 다시 계산하게 했습니다. 스케줄은 새 앱을 폰에 설치하고 버튼을 확인한 뒤에 끕니다.</p>
+  </aside>
+</section>
+
+<!-- 34 월별 -->
+<section class="slide" id="s-months" data-title="월별 지출 1년치" data-act="3막 · 앱" data-steps="1">
+  <header class="hd"><div class="kicker rise">뱅크샐러드 1년치를 한 번 불러와서</div><h2 class="h2 rise" style="--d:1">월별 지출, <span class="blue">12개월</span></h2></header>
+  <div class="bars" id="monthBars" data-interactive></div>
+  <div class="m-stats">
+    <div class="rise" style="--d:6"><div class="num"><span data-count="1862" data-delay="500">1,862</span><span class="u">건</span></div><div class="lab">원장에 보관</div></div>
+    <div class="rise" style="--d:7"><div class="num">13<span class="u">개월</span></div><div class="lab">보관 기간 · 400일</div></div>
+    <div class="rise" style="--d:8"><div class="num">18<span class="u">ms</span></div><div class="lab">1,560건 다시 계산</div></div>
+  </div>
+  <div class="ph-cap"><div class="swap"><span class="pill" data-step-out="1">월별 지출</span><span class="pill solid mono" data-step="1">?month=2026-07</span></div></div>
+  <div class="phone up" style="--w:290px;--d:2"><div class="scr"><img src="shots/months.jpg" alt="월별 지출 화면: 월평균 357.8만" data-step-out="1"><img src="shots/july.jpg" alt="7월 지출 화면: 5,348,947원" data-step="1"></div></div>
+  <aside class="notes">
+    <p>뱅크샐러드에서 1년치를 한 번 내보내 불러왔습니다. <b>1,862건</b>입니다. 원장 보관 기간을 70일에서 13개월로 늘렸고, 첫 불러오기가 1일부터가 아니면 그 달은 일부라 뺍니다. 월 평균은 357.8만원이고, 7월이 가장 많았습니다. 막대에 마우스를 올리면 금액이 보입니다.</p>
+    <p>(→) 달을 고르면 <b>메인 전체가 그 달로</b> 바뀝니다. 요약 주소에 month를 붙이면 그 달이 끝난 시점으로 같은 계산을 돌려서, 카테고리, 캘린더, 고정비까지 그 달 기준이 됩니다.</p>
+    <p>계산량은 1,560건으로 재현해서 18ms였습니다. 서버비가 더 나가지 않을까 걱정했는데, 요금은 대부분 n8n이 24시간 켜져 있는 비용이라 사실상 영향이 없었습니다.</p>
+  </aside>
+</section>
+
+<!-- 35 문구 줄이기 -->
+<section class="slide" id="s-less" data-title="설명은 빼고 숫자만" data-act="3막 · 앱">
+  <header class="hd"><div class="kicker rise">사용자 피드백으로 줄인 것</div><h2 class="h2 rise" style="--d:1">설명은 빼고, <span class="blue">숫자만</span></h2></header>
+  <div class="gone-list">
+    <div class="gl rise" style="--d:2"><i>제목</i><span class="strike" style="--sd:1.0s">이번 달 지출</span></div>
+    <div class="gl rise" style="--d:3"><i>예산</i><span class="strike" style="--sd:1.35s">62% 사용 · 여유 있습니다</span></div>
+    <div class="gl rise" style="--d:4"><i>갱신</i><span class="strike" style="--sd:1.7s">다음 확인 15:00</span></div>
+    <div class="gl rise" style="--d:5"><i>설정</i><span class="strike" style="--sd:2.05s">서버 주소 · API 토큰 입력</span></div>
+    <div class="gl rise" style="--d:6"><i>페이스</i><span class="strike" style="--sd:2.4s">여유 / 초과 페이스</span></div>
+  </div>
+  <div class="less-b rise" style="--d:10"><span class="pill blue">앱은 항상 밝은 테마</span><span class="pill">토큰은 빌드에 든 값만</span></div>
+  <div class="ph-note rise" style="--d:4"><span class="pill">설정 = 이번 달 예산 하나</span></div>
+  <div class="phone up" style="--w:290px;--d:2"><div class="scr"><img src="shots/settings.jpg" alt="설정 화면: 9월 예산 2,300,000원 한 칸"></div></div>
+  <aside class="notes">
+    <p>사용자 피드백으로 가장 많이 한 일은 <b>설명 문구를 빼는 것</b>이었습니다. 화면 제목과 겹치는 작은 제목, 예산 막대 옆의 '62% 사용, 달의 84%가 지났으니 여유 있습니다', 다음 확인 시각과 내보낸 시각, 설정의 서버 주소와 토큰 입력 칸, '여유 페이스', '초과 페이스' 같은 단어요. 방식은 앱과 위젯의 보조 문구를 전부 뽑아 표로 보여주고 제가 번호로 고르게 했습니다.</p>
+    <p>토큰 입력 칸을 지우다가 함정을 하나 찾았습니다. 앱이 불러올 때마다 그 칸의 값을 폰에 저장하고 저장된 값을 먼저 쓰고 있어서, 토큰을 바꿔 새로 빌드해도 폰은 옛 토큰을 계속 썼습니다. 이제 빌드에 든 값만 쓰고, 옛 저장값은 첫 실행 때 지웁니다.</p>
+    <p>그렇게 설정 화면에는 이번 달 예산 하나만 남았습니다. 앱은 폰이 다크 모드여도 항상 밝은 테마입니다.</p>
+  </aside>
+</section>
+
+<!-- 36 4막 -->
+<section class="slide tone-blue divider" id="s-act4" data-title="4막 · 일하는 방식" data-act="4막">
+  <div class="dv-no">04</div>
+  <div class="dv-txt">
+    <div class="kicker rise">4막</div>
+    <h2 class="dv-title rise" style="--d:1">일하는 방식</h2>
+    <p class="dv-sub rise" style="--d:2">목업 먼저 · 라이브는 조심 · 배운 것</p>
+  </div>
+  <aside class="notes"><p>마지막 4막, 일하는 방식과 배운 것입니다.</p></aside>
+</section>
+
+<!-- 37 목업 먼저 -->
+<section class="slide" id="s-flow" data-title="목업 먼저, 모아서 배포" data-act="4막 · 일하는 방식">
+  <header class="hd"><div class="kicker rise">새 화면은 항상</div><h2 class="h2 rise" style="--d:1">목업 먼저, <span class="blue">모아서 배포</span></h2></header>
+  <div class="fl">
+    <div class="fl-line"><i></i></div>
+    <div class="fs rise" style="--i:0;--d:2"><span class="c">1</span><b>목업</b><small>preflight.html<br>2,288줄 · 폰 폭</small></div>
+    <div class="fs rise" style="--i:1;--d:3"><span class="c">2</span><b>확인</b><small>“이대로<br>반영해줘”</small></div>
+    <div class="fs rise" style="--i:2;--d:4"><span class="c">3</span><b>로직 + 테스트</b><small>worker/src<br>90개</small></div>
+    <div class="fs rise" style="--i:3;--d:5"><span class="c">4</span><b>라이브</b><small>mock → 반영<br>401 · 400 · 200</small></div>
+    <div class="fs rise" style="--i:4;--d:6"><span class="c">5</span><b>앱</b><small>xcodebuild<br>시뮬레이터</small></div>
+    <div class="fs rise" style="--i:5;--d:7"><span class="c">6</span><b>커밋</b><small>토큰 검사 후<br>확인 받고</small></div>
+  </div>
+  <div class="fl-b">
+    <span class="pill rise" style="--d:9">[테스트] 문자 → 흔적 없이 라이브 검증</span>
+    <span class="pill rise" style="--d:10">로컬 서버 → 1년치 화면 미리 보기</span>
+    <span class="pill blue rise" style="--d:11">새 규칙 → 실제 엑셀 162행에 먼저</span>
+  </div>
+  <aside class="notes">
+    <p>새 화면은 항상 <b>목업부터</b> 만들었습니다. preflight.html이라는 HTML 목업을 폰 폭으로 보여주고, 제가 '이대로 반영해줘'라고 하면 로직과 테스트를 고치고, 가짜 n8n 환경에서 돌려 본 뒤 라이브에 반영해서 401, 400, 200을 확인합니다. 그다음 스위프트로 옮겨 xcodebuild로 컴파일하고 시뮬레이터로 보고, 커밋은 제 확인을 받고 합니다.</p>
+    <p>라이브 검증은 흔적 없이 합니다. [테스트] 문자는 저장이 안 되고, 없는 가게를 고정비에 넣었다가 바로 빼는 식이죠. 실제 서버에 9월 데이터뿐이던 때에는 1년치 가짜 원장을 계산하는 로컬 서버를 띄워서 지난 달 화면을 확인했습니다. 커밋 전에는 매번 스테이징된 변경에 토큰 원문이 없는지 검사합니다.</p>
+  </aside>
+</section>
+
+<!-- 38 라이브 규칙 -->
+<section class="slide" id="s-safe" data-title="라이브를 건드릴 때의 규칙" data-act="4막 · 일하는 방식">
+  <header class="hd"><div class="kicker rise">같은 n8n에 업무 자동화도 돈다</div><h2 class="h2 rise" style="--d:1">라이브를 건드릴 때</h2></header>
+  <div class="sf">
+    <div class="rise" style="--d:2"><span class="num">0</span><b>관리자 키 출력</b><small>인스턴스 전체 권한이라 절대</small></div>
+    <div class="rise" style="--d:3"><span class="num w">ID</span><b>쓰기 전에 확인</b><small>워크플로우 ID 확인 · 전체 백업</small></div>
+    <div class="rise" style="--d:4"><span class="num">4</span><b>PUT은 네 필드만</b><small>name · nodes · connections · settings</small></div>
+    <div class="rise" style="--d:5"><span class="num">1</span><b>Railway 프로젝트</b><small>새로 만들지 않기 · 이미지 · 환경변수 그대로</small></div>
+    <div class="rise" style="--d:6"><span class="num w">위치</span><b>비밀값은 위치만</b><small>문서에도 채팅에도 값은 안 적기</small></div>
+  </div>
+  <div class="sf-b rise" style="--d:9"><span class="pill">앱 토큰은 아직 7군데 복제 — 일원화는 남은 과제</span></div>
+  <aside class="notes">
+    <p>같은 n8n 인스턴스에서 회사 업무 자동화도 같이 돌고 있어서, 라이브를 건드릴 때 규칙을 정했습니다.</p>
+    <p>관리자 API 키는 인스턴스 전체 권한이라 <b>절대 출력하지 않습니다.</b> 쓰기 전에 워크플로우 ID를 확인하고 전체를 백업합니다. PUT은 name, nodes, connections, settings 네 필드만 보냅니다. 읽기 전용 필드를 같이 보내면 400이 나거나 의도치 않게 덮어씁니다.</p>
+    <p>Railway는 기존 프로젝트 하나만 씁니다. 오해로 새 프로젝트에 n8n을 새로 띄웠다가 전부 지운 일이 있었거든요. 비밀값은 문서에 위치만 적고, 채팅으로도 받지 않습니다. 앱 토큰은 아직 일곱 군데에 복제돼 있어서, 일원화는 남은 과제입니다.</p>
+  </aside>
+</section>
+
+<!-- 39 조용한 버그 -->
+<section class="slide" id="s-bugs" data-title="에러 없는 버그 여섯" data-act="4막 · 일하는 방식">
+  <header class="hd"><div class="kicker rise">대부분 에러 없이 틀린 숫자</div><h2 class="h2 rise" style="--d:1">조용한 버그 <span class="blue">여섯</span></h2></header>
+  <div class="bg">
+    <div class="flip" style="--d:2"><span class="sp">ＳＫ텔레콤</span><p>전각 문자 · 고정비 매칭 실패</p><em>→ 입력마다 NFKC 정규화</em></div>
+    <div class="flip" style="--d:3"><span class="sp">쿠팡(와우 멤버십)</span><p>첫 매치 ‘쿠팡’ = 쇼핑</p><em>→ 먼저 보는 우선 규칙</em></div>
+    <div class="flip" style="--d:4"><span class="sp m">NHNKCP</span><p>가게 대신 결제대행사 이름</p><em>→ PG 이름 떼고 분류</em></div>
+    <div class="flip" style="--d:5"><span class="sp m">9/1</span><p>8월 고정 데이터 테스트 5개 실패</p><em>→ 테스트에 현재 시각 넘기기</em></div>
+    <div class="flip" style="--d:6"><span class="sp">“매시간”</span><p>실제 cron은 3시간 간격</p><em>→ 버그 아님, 문서로 못 박기</em></div>
+    <div class="flip" style="--d:7"><span class="sp">충전</span><p>하이패스 충전까지 삼킬 수 있음</p><em>→ 패턴 추가 전 부작용 점검</em></div>
+  </div>
+  <aside class="notes">
+    <p>돌아보면 이 프로젝트의 버그는 대부분 <b>에러 없이 틀린 숫자</b>를 보여주는 종류였습니다.</p>
+    <p>은행 적요가 전각 문자로 와서 SK텔레콤 고정비가 조용히 매칭에 실패했고, 입력 경로마다 NFKC 정규화를 넣었습니다. '쿠팡(와우 멤버십)'이 첫 매치 규칙 때문에 쇼핑으로 먼저 걸려서 우선 규칙을 만들었습니다. 가게 이름 대신 NHNKCP 같은 결제대행사 이름이 오는 결제도 있었고요.</p>
+    <p>8월 고정 데이터를 이번 달로 걸러 쓰던 테스트는 9월 1일이 되자 다섯 개가 한꺼번에 실패했습니다. 테스트에 현재 시각을 넘기게 고쳤습니다. 이름은 '매시간'인데 실제로는 3시간 간격이던 cron, 그리고 '충전'이라는 제외 패턴이 하이패스 충전까지 삼킬 수 있다는 것도 있었습니다.</p>
+  </aside>
+</section>
+
+<!-- 40 배운 것 -->
+<section class="slide" id="s-learn" data-title="배운 것 여섯" data-act="마무리">
+  <header class="hd"><div class="kicker rise">동료에게 권하고 싶은 것</div><h2 class="h2 rise" style="--d:1">배운 것</h2></header>
+  <div class="ln6">
+    <div class="l rise" style="--d:2"><span class="num">01</span><b>경로가 먼저</b><small>비용 한 줄이 설계를 바꾼다</small></div>
+    <div class="l rise" style="--d:3"><span class="num">02</span><b>짐작 말고 실제 데이터</b><small>실제 한 건을 보고 나서야 맞았다</small></div>
+    <div class="l rise" style="--d:4"><span class="num">03</span><b>걸러낸 건 보여주기</b><small>필터는 틀린다 · 이유를 남긴다</small></div>
+    <div class="l rise" style="--d:5"><span class="num">04</span><b>로직 정본은 하나</b><small>두 벌은 반드시 갈라진다</small></div>
+    <div class="l rise" style="--d:6"><span class="num">05</span><b>결정은 기록에</b><small>“되돌리지 말 것”</small></div>
+    <div class="l rise" style="--d:7"><span class="num">06</span><b>AI에겐 필드만</b><small>돈이 걸린 판단은 코드가</small></div>
+  </div>
+  <aside class="notes">
+    <p>배운 것 여섯 가지입니다.</p>
+    <p>첫째, <b>경로가 먼저</b>입니다. 가장 오래 걸린 건 코딩이 아니라 이 데이터를 합법적으로, 싸게 가져올 길이었고, 비용 한 줄이 설계를 통째로 바꿨습니다. 둘째, <b>짐작 말고 실제 데이터.</b> 문자 양식, 엑셀의 이체 표시, 전각 문자 전부 실제 한 건을 보고 나서야 맞았습니다. 셋째, <b>걸러낸 것은 보여주기.</b> 필터는 틀립니다. 버린 것을 이유와 함께 남기면 틀려도 찾을 수 있습니다.</p>
+    <p>넷째, <b>로직 정본은 하나.</b> 두 벌을 손으로 맞추면 반드시 갈라집니다. 다섯째, <b>결정을 기록에 박기.</b> 세션이 바뀌어도 제가 정한 걸 다시 뒤집지 않게요. 여섯째, <b>AI에게는 필드만.</b> 돈이 걸린 판단은 코드가 합니다.</p>
+  </aside>
+</section>
+
+<!-- 41 다음 -->
+<section class="slide" id="s-next" data-title="다음에 할 것" data-act="마무리">
+  <header class="hd"><div class="kicker rise">남은 과제</div><h2 class="h2 rise" style="--d:1">다음에 할 것</h2></header>
+  <div class="nx">
+    <div class="nr first rise" style="--d:2"><i></i><b>시간별 확인 끄기</b><span class="pill solid">폰 설치 확인 후</span></div>
+    <div class="nr rise" style="--d:3"><i></i><b>앱 이름<small>이번달 · 얼마썼지 · Spent …</small></b><span class="pill blue">고민 중</span></div>
+    <div class="nr rise" style="--d:4"><i></i><b>토큰 일원화<small>7군데 복제</small></b><span class="pill">선택</span></div>
+    <div class="nr rise" style="--d:5"><i></i><b>불러오기 실패 알림<small>Gmail 토큰 만료 · zip 비밀번호</small></b><span class="pill">선택</span></div>
+    <div class="nr rise" style="--d:6"><i></i><b>App Group<small>위젯과 앱 설정 공유</small></b><span class="pill">선택</span></div>
+  </div>
+  <aside class="notes">
+    <p>남은 과제입니다. 새 앱을 폰에 설치해서 불러오기 버튼을 확인하면 <b>시간별 확인을 끕니다.</b></p>
+    <p>앱 이름은 아직 고민 중입니다. 이번달, 얼마썼지, Spent 같은 후보가 있어요.</p>
+    <p>나머지는 선택 과제입니다. 일곱 군데에 복제된 토큰을 하나로 모으기, Gmail 토큰 만료나 zip 비밀번호 문제로 불러오기가 실패하면 알려주기, App Group으로 위젯과 앱이 설정을 공유하기.</p>
+  </aside>
+</section>
+
+<!-- 42 끝 -->
+<section class="slide tone-blue" id="s-end" data-title="감사합니다" data-act="마무리">
+  <div class="end-w pop" style="--d:1">
+    <div class="end-tile"><span class="num" data-count="1548200" data-delay="400" data-dur="1800">1,548,200</span></div>
+    <div class="end-cap">9월 27일 · 내 폰 위젯</div>
+  </div>
+  <div class="end-t">
+    <h2 class="rise" style="--d:3">감사합니다</h2>
+    <p class="rise" style="--d:4">질문 환영합니다</p>
+  </div>
+  <aside class="notes">
+    <p>이 숫자는 이 발표자료를 만든 9월 27일에 위젯이 보여준 숫자입니다. 월세와 관리비를 뺀 이번 달 지출이에요.</p>
+    <p>한 달 전에는 이 숫자 하나를 위해 카드사 로그인 정보를 맡길지 고민하고 있었습니다.</p>
+    <p>들어 주셔서 감사합니다. <b>질문 받겠습니다.</b></p>
+  </aside>
+</section>
+
+</div>
+</main>
+<p class="rotate-hint">가로로 돌리면 크게 보여요 · 좌우로 밀어 넘기기</p>
+<section class="notes-panel" id="notesPanel" aria-label="발표 대사">
+  <div class="np-side"><span id="npNum"></span><b id="npTitle"></b><button class="np-timer" id="npTimer" type="button" title="눌러서 0으로">00:00</button></div>
+  <div class="np-body" id="npBody"></div>
+  <div class="np-next" id="npNext"></div>
+</section>
+<nav class="bar" id="bar" aria-label="슬라이드 이동">
+  <i class="prog" id="prog"></i>
+  <button type="button" id="prevBtn" aria-label="이전 슬라이드"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 6l-6 6 6 6"/></svg></button>
+  <span class="count" id="count"><b>1</b> / 42</span>
+  <button type="button" id="nextBtn" aria-label="다음 슬라이드"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg></button>
+  <span class="ttl" id="barTitle"></span>
+  <button type="button" id="tocBtn">목차 <kbd>O</kbd></button>
+  <button type="button" id="notesBtn" aria-pressed="false">대사 <kbd>N</kbd></button>
+  <span class="sep hide-s"></span>
+  <button type="button" id="fsBtn" class="hide-s" aria-label="전체 화면"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><kbd>F</kbd></button>
+</nav>
+<div class="toc" id="toc" hidden>
+  <div class="toc-h"><b>목차</b><button type="button" id="tocClose">닫기 <kbd>Esc</kbd></button></div>
+  <div class="toc-grid" id="tocGrid"></div>
+</div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var app = $('#app'), vp = $('#viewport'), deck = $('#deck');
+  var slides = $$('.slide', deck), N = slides.length;
+  var reduce = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var cur = -1, step = 0;
+  function pad(n){ return (n < 10 ? '0' : '') + n; }
+  function fmt(v, dec){ return Number(v).toLocaleString('en-US', { minimumFractionDigits: dec || 0, maximumFractionDigits: dec || 0 }); }
+
+  // 2026-09-27 실제 요약(이름 없는 숫자만)
+  var D = {
+    sep: [0,98030,2000,68900,92450,111000,2000,58000,22780,28160,67460,30110,95700,73000,193346,41510,146890,50400,117950,10000,74200,0,613900,75980,30234,44200,0],
+    aug: [31150,0,23760,63310,61400,64100,54830,79700,16550,77090,104300,102190,265900,23730,312466,31300,139700,115200,81980,107770,1262780,82683,35600,52212,49894,4642,128840,54400,26333,17540,181430],
+    budget: 2300000, projected: 2428703,
+    months: [['2025-10',3099883],['2025-11',2587275],['2025-12',2514913],['2026-01',3159871],['2026-02',2130550],['2026-03',5204537],['2026-04',3328879],['2026-05',4072335],['2026-06',4261237],['2026-07',5348947],['2026-08',3652780],['2026-09',2148200]]
+  };
+  function cum(a){ var s = 0; return a.map(function(v){ return s += v; }); }
+
+  // ── 머리글(덱 이름 · 막 · 쪽수) ──
+  slides.forEach(function(s, i){
+    if (!s.hasAttribute('data-nochrome')) {
+      var c = document.createElement('div'); c.className = 'chrome'; c.setAttribute('aria-hidden', 'true');
+      c.innerHTML = '<span class="c-l"><b>지출 위젯 개발기</b>' + (s.dataset.act ? '<i></i>' : '') + '</span><span class="c-r"><b>' + pad(i + 1) + '</b> / ' + N + '</span>';
+      if (s.dataset.act) c.querySelector('i').textContent = s.dataset.act;
+      s.insertBefore(c, s.firstChild);
+    }
+    s.setAttribute('role', 'group');
+    s.setAttribute('aria-roledescription', '슬라이드');
+    s.setAttribute('aria-label', (i + 1) + ' / ' + N + ' · ' + s.dataset.title);
+  });
+
+  // ── 무대를 화면에 맞추기(1280×720 기준) ──
+  function fit(){
+    var w = vp.clientWidth, h = vp.clientHeight; if (!w || !h) return;
+    var narrow = w < 700, px = narrow ? 0 : 24, py = narrow ? 0 : 18;
+    var sc = Math.min((w - px * 2) / 1280, (h - py * 2) / 720);
+    deck.style.transform = 'translate(-50%,-50%) scale(' + sc + ')';
+  }
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(vp);
+  window.addEventListener('resize', fit); fit();
+
+  // ── 숫자 올라가기 ──
+  function runCounts(root){
+    $$('[data-count]', root).forEach(function(el){
+      if (el.closest('[data-step]:not(.shown)')) return;
+      var to = parseFloat(el.dataset.count), dec = +(el.dataset.dec || 0);
+      cancelAnimationFrame(el._raf); clearTimeout(el._done);
+      if (reduce || document.visibilityState !== 'visible') { el.textContent = fmt(to, dec); return; }
+      var dur = +(el.dataset.dur || 1300), wait = 150 + (+(el.dataset.delay || 0)), t0 = performance.now() + wait;
+      // 화면이 가려져 애니메이션 프레임이 멈춰도 결국 최종 숫자가 남게
+      el._done = setTimeout(function(){ cancelAnimationFrame(el._raf); el.textContent = fmt(to, dec); }, wait + dur + 400);
+      el.textContent = fmt(0, dec);
+      (function tick(now){
+        var p = Math.max(0, Math.min(1, (now - t0) / dur)), e = 1 - Math.pow(1 - p, 4);
+        el.textContent = fmt(to * e, dec);
+        if (p < 1) el._raf = requestAnimationFrame(tick);
+      })(performance.now());
+    });
+  }
+
+  // ── 단계 ──
+  function stepsOf(s){ return +(s.dataset.steps || 0); }
+  function applyStep(s, k, fresh){
+    s.dataset.cur = k;
+    $$('[data-step]', s).forEach(function(el){
+      var on = k >= +el.dataset.step, was = el.classList.contains('shown');
+      el.classList.toggle('shown', on);
+      if (on && !was && !fresh) runCounts(el);
+    });
+    $$('[data-step-out]', s).forEach(function(el){ el.classList.toggle('gone', k >= +el.dataset.stepOut); });
+  }
+
+  // ── 슬라이드별 동작 ──
+  var hooks = {
+    's-json': {
+      enter: function(s){
+        var n = +s.dataset.pairs, i = 0;
+        function tickp(){ i = i % n + 1; $$('[data-pair]', s).forEach(function(el){ el.classList.toggle('hot', +el.dataset.pair === i); }); }
+        s._t0 = setTimeout(function(){ tickp(); s._iv = setInterval(tickp, 1800); }, 900);
+      },
+      leave: function(s){ clearTimeout(s._t0); clearInterval(s._iv); $$('[data-pair]', s).forEach(function(el){ el.classList.remove('hot'); }); }
+    }
+  };
+  function svgs(s, run){ $$('svg', s).forEach(function(v){ try { if (run) v.unpauseAnimations(); else v.pauseAnimations(); } catch (e) {} }); }
+
+  // ── 이동 ──
+  function toneOf(s){ return s.classList.contains('tone-blue') ? '#0B4FD1' : s.classList.contains('tone-navy') ? '#0A1633' : '#FFFFFF'; }
+  function go(i, k, remote){
+    i = Math.max(0, Math.min(N - 1, i | 0));
+    var s = slides[i], fresh = i !== cur;
+    if (fresh) {
+      if (cur >= 0) {
+        var o = slides[cur];
+        o.classList.remove('on'); o.setAttribute('aria-hidden', 'true'); o.inert = true;
+        if (hooks[o.id]) hooks[o.id].leave(o);
+        svgs(o, false);
+      }
+      cur = i;
+      s.classList.remove('on'); void s.offsetWidth; s.classList.add('on');
+      s.removeAttribute('aria-hidden'); s.inert = false;
+      vp.style.setProperty('--vbg', toneOf(s));
+    }
+    step = Math.max(0, Math.min(stepsOf(s), k | 0));
+    applyStep(s, step, fresh);
+    if (fresh) { runCounts(s); if (hooks[s.id]) hooks[s.id].enter(s); if (!reduce) svgs(s, true); }
+    ui();
+    if (!remote) send();
+  }
+  function next(){ startTimer(); var s = slides[cur]; if (step < stepsOf(s)) go(cur, step + 1); else if (cur < N - 1) go(cur + 1, 0); }
+  function prev(){ if (step > 0) go(cur, step - 1); else if (cur > 0) go(cur - 1, stepsOf(slides[cur - 1])); }
+
+  // ── 하단 막대 · 대사 · 목차 ──
+  var countEl = $('#count'), prog = $('#prog'), barTitle = $('#barTitle');
+  var npNum = $('#npNum'), npTitle = $('#npTitle'), npBody = $('#npBody'), npNext = $('#npNext');
+  function ui(){
+    var s = slides[cur], st = stepsOf(s);
+    countEl.innerHTML = '<b>' + (cur + 1) + '</b> / ' + N;
+    prog.style.width = ((cur + 1) / N * 100) + '%';
+    barTitle.textContent = s.dataset.title + (st ? '  ·  ' + (step + 1) + '/' + (st + 1) : '');
+    var n = $('.notes', s), nx = slides[cur + 1];
+    npNum.textContent = pad(cur + 1) + ' / ' + N + (s.dataset.act ? ' · ' + s.dataset.act : '');
+    npTitle.textContent = s.dataset.title;
+    npBody.innerHTML = n ? n.innerHTML : '';
+    npBody.scrollTop = 0;
+    npNext.textContent = nx ? '다음 · ' + pad(cur + 2) : '마지막 장';
+    var b = document.createElement('b'); b.textContent = nx ? nx.dataset.title : '질문 받기'; npNext.appendChild(b);
+    if (st && step < st) { var h = document.createElement('b'); h.textContent = '→ 한 번 더: 이 장의 다음 내용'; h.style.color = 'var(--blue)'; npNext.appendChild(h); }
+    $$('button', tocGrid).forEach(function(bt, j){ bt.classList.toggle('cur', j === cur); });
+    try { history.replaceState(null, '', '#' + (cur + 1) + (step ? '-' + step : '')); } catch (e) {}
+  }
+
+  var t0 = null, timerEl = $('#npTimer');
+  function startTimer(){ if (t0 === null) t0 = Date.now(); }
+  setInterval(function(){ if (t0 === null) return; var sec = Math.floor((Date.now() - t0) / 1000); timerEl.textContent = pad(Math.floor(sec / 60)) + ':' + pad(sec % 60); }, 1000);
+  timerEl.addEventListener('click', function(){ t0 = Date.now(); timerEl.textContent = '00:00'; });
+
+  var notesBtn = $('#notesBtn');
+  function setNotes(on){
+    app.classList.toggle('show-notes', on);
+    notesBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    try { localStorage.setItem('expense-deck-notes', on ? '1' : '0'); } catch (e) {}
+    if (on) startTimer();
+    setTimeout(fit, 0);
+  }
+  notesBtn.addEventListener('click', function(){ setNotes(!app.classList.contains('show-notes')); });
+  try { if (localStorage.getItem('expense-deck-notes') === '1') setNotes(true); } catch (e) {}
+
+  var toc = $('#toc'), tocGrid = $('#tocGrid');
+  slides.forEach(function(s, i){
+    var b = document.createElement('button'); b.type = 'button';
+    if (s.classList.contains('divider') || s.classList.contains('tone-navy')) b.className = 'dv';
+    ['t-n', 't-a', 't-t'].forEach(function(c, j){ var sp = document.createElement('span'); sp.className = c; sp.textContent = [pad(i + 1), s.dataset.act || '표지', s.dataset.title][j]; b.appendChild(sp); });
+    b.addEventListener('click', function(){ closeToc(); go(i, 0); });
+    tocGrid.appendChild(b);
+  });
+  function openToc(){ toc.hidden = false; var c = tocGrid.children[cur]; if (c) c.focus(); }
+  function closeToc(){ toc.hidden = true; }
+  $('#tocBtn').addEventListener('click', function(){ if (toc.hidden) openToc(); else closeToc(); });
+  $('#tocClose').addEventListener('click', closeToc);
+  $('#nextBtn').addEventListener('click', next);
+  $('#prevBtn').addEventListener('click', prev);
+  $$('.bar button, .toc-h button').forEach(function(b){ b.addEventListener('click', function(){ b.blur(); }); });
+
+  // 전체 화면(안 되는 환경이면 조용히 무시)
+  function toggleFs(){
+    try {
+      var p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+      if (p && p.catch) p.catch(function(){});
+    } catch (e) {}
+  }
+  $('#fsBtn').addEventListener('click', toggleFs);
+  var idleT;
+  function poke(){ app.classList.remove('idle'); clearTimeout(idleT); if (app.classList.contains('fs')) idleT = setTimeout(function(){ app.classList.add('idle'); }, 2500); }
+  document.addEventListener('fullscreenchange', function(){ app.classList.toggle('fs', !!document.fullscreenElement); poke(); setTimeout(fit, 60); });
+  document.addEventListener('mousemove', poke);
+
+  // 키보드 · 클릭 · 밀기
+  var digits = '', dT;
+  document.addEventListener('keydown', function(e){
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    var t = e.target, k = e.key;
+    if (t && t.closest && t.closest('input,textarea,[contenteditable="true"]')) return;
+    if (!toc.hidden) { if (k === 'Escape' || k === 'o' || k === 'O' || k === 'ㅐ') { closeToc(); e.preventDefault(); } return; }
+    if ((k === 'Enter' || k === ' ') && t && t.closest && t.closest('button')) return;
+    if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'PageDown' || k === ' ' || k === 'Enter') {
+      if (k === 'Enter' && digits) { go(+digits - 1, 0); digits = ''; } else next();
+      e.preventDefault();
+    } else if (k === 'ArrowLeft' || k === 'ArrowUp' || k === 'PageUp' || k === 'Backspace') { prev(); e.preventDefault(); }
+    else if (k === 'Home') go(0, 0);
+    else if (k === 'End') go(N - 1, 0);
+    else if (k === 'n' || k === 'N' || k === 'ㅜ') setNotes(!app.classList.contains('show-notes'));
+    else if (k === 'o' || k === 'O' || k === 'ㅐ' || k === 'Escape') openToc();
+    else if (k === 'f' || k === 'F' || k === 'ㄹ') toggleFs();
+    else if (/^[0-9]$/.test(k)) { digits += k; clearTimeout(dT); dT = setTimeout(function(){ digits = ''; }, 1500); }
+  });
+  var swiped = false, sx = 0, sy = 0;
+  vp.addEventListener('pointerdown', function(e){ sx = e.clientX; sy = e.clientY; }, { passive: true });
+  vp.addEventListener('pointerup', function(e){
+    var dx = e.clientX - sx, dy = e.clientY - sy;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.4) { swiped = true; if (dx < 0) next(); else prev(); }
+  }, { passive: true });
+  vp.addEventListener('click', function(e){
+    if (swiped) { swiped = false; return; }
+    if (e.target.closest('a,button,[data-interactive]')) return;
+    var r = vp.getBoundingClientRect();
+    if (e.clientX - r.left < r.width * 0.28) prev(); else next();
+  });
+
+  // 같은 브라우저의 다른 창(발표자 화면)과 쪽 맞추기
+  var bc = null;
+  try { bc = new BroadcastChannel('expense-deck'); bc.onmessage = function(e){ var d = e.data; if (d && d.t === 'go') go(d.i, d.k, true); }; } catch (e) { bc = null; }
+  function send(){ if (bc) { try { bc.postMessage({ t: 'go', i: cur, k: step }); } catch (e) {} } }
+
+  // ── 표지 폰: 마우스를 따라 살짝 기울기 ──
+  var cv = $('#s-cover .cv-stage');
+  if (cv && !reduce) {
+    cv.addEventListener('pointermove', function(e){
+      var r = cv.getBoundingClientRect(), x = (e.clientX - r.left) / r.width - .5, y = (e.clientY - r.top) / r.height - .5;
+      cv.style.setProperty('--ry', (-13 + x * 16).toFixed(2) + 'deg');
+      cv.style.setProperty('--rx', (4 - y * 10).toFixed(2) + 'deg');
+    });
+    cv.addEventListener('pointerleave', function(){ cv.style.removeProperty('--ry'); cv.style.removeProperty('--rx'); });
+  }
+
+  // ── 27 누적 그래프(마우스를 올리면 그날 값) ──
+  (function curve(){
+    var host = $('#curveChart'); if (!host) return;
+    var W = 1136, H = 330, L = 70, R = 1010, T = 16, B = 290, MAXV = 4000000;
+    var X = function(d){ return L + (d - 1) * (R - L) / 30; }, Y = function(v){ return B - v / MAXV * (B - T); };
+    var cs = cum(D.sep), ca = cum(D.aug);
+    var pts = function(a){ return a.map(function(v, i){ return X(i + 1).toFixed(1) + ',' + Y(v).toFixed(1); }).join(' L'); };
+    var g = '';
+    [1, 2, 3, 4].forEach(function(m){ var y = Y(m * 1e6); g += '<line class="grid-l" x1="' + L + '" x2="' + R + '" y1="' + y + '" y2="' + y + '"/><text class="ax-t" x="' + (L - 14) + '" y="' + (y + 4) + '" text-anchor="end">' + m * 100 + '만</text>'; });
+    g += '<line x1="' + L + '" x2="' + R + '" y1="' + B + '" y2="' + B + '" stroke="#D3DBE8"/>';
+    [1, 8, 15, 22, 29].forEach(function(d){ g += '<text class="ax-t" x="' + X(d) + '" y="' + (B + 26) + '" text-anchor="middle">' + (d === 1 ? '1일' : d) + '</text>'; });
+    var area = 'M' + X(1) + ',' + B + ' L' + pts(cs) + ' L' + X(cs.length) + ',' + B + ' Z';
+    host.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="9월과 8월 누적 지출 그래프">' +
+      '<defs><linearGradient id="cvFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0B4FD1" stop-opacity=".16"/><stop offset="1" stop-color="#0B4FD1" stop-opacity="0"/></linearGradient></defs>' + g +
+      '<path class="fade" style="--d:12" d="' + area + '" fill="url(#cvFill)"/>' +
+      '<path class="fade" style="--d:4" d="M' + X(1) + ',' + Y(0) + ' L' + X(30) + ',' + Y(D.budget) + '" stroke="#0B4FD1" stroke-width="2" stroke-dasharray="6 7" fill="none"/>' +
+      '<path class="draw" style="--d:1" pathLength="1" d="M' + pts(ca) + '" stroke="#BCC5D6" stroke-width="3" fill="none" stroke-linejoin="round"/>' +
+      '<path class="draw" style="--d:4" pathLength="1" d="M' + pts(cs) + '" stroke="#0A1633" stroke-width="4" fill="none" stroke-linejoin="round" stroke-linecap="round"/>' +
+      '<circle class="pop" style="--d:20" cx="' + X(27) + '" cy="' + Y(cs[26]) + '" r="7" fill="#0A1633" stroke="#fff" stroke-width="3"/>' +
+      '<text class="ax-t fade" style="--d:20;font-weight:700;fill:#0A1633;font-size:15px" x="' + X(27) + '" y="' + (Y(cs[26]) - 18) + '" text-anchor="middle">2,148,200</text>' +
+      '<text class="ax-t fade" style="--d:18" x="' + (X(31) + 10) + '" y="' + (Y(ca[30]) + 5) + '">8월 3,652,780</text>' +
+      '<text class="ax-t fade" style="--d:14;fill:#0B4FD1" x="' + (X(30) + 10) + '" y="' + (Y(D.budget) + 5) + '">예산 230만</text>' +
+      '<g class="hov" style="display:none"><line class="hx" y1="' + T + '" y2="' + B + '" stroke="#0B4FD1" stroke-width="1" stroke-dasharray="3 3"/>' +
+      '<circle class="ha" r="5" fill="#BCC5D6" stroke="#fff" stroke-width="2"/><circle class="hs" r="6" fill="#0A1633" stroke="#fff" stroke-width="2"/>' +
+      '<g class="tip"><rect width="214" height="96" rx="12"/><text class="t1" x="14" y="25"></text><text class="t2 tb" x="14" y="47"></text><text class="t3" x="14" y="66"></text><text class="t4" x="14" y="85"></text></g></g>' +
+      '<rect class="hit" x="' + L + '" y="' + T + '" width="' + (R - L) + '" height="' + (B - T) + '" fill="transparent"/></svg>';
+    var sv = $('svg', host), hov = $('.hov', sv), hit = $('.hit', sv), tip = $('.tip', hov);
+    function show(e){
+      var ctm = sv.getScreenCTM(); if (!ctm) return;
+      var pt = sv.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
+      var p = pt.matrixTransform(ctm.inverse());
+      var d = Math.max(1, Math.min(31, Math.round((p.x - L) / ((R - L) / 30)) + 1)), x = X(d);
+      hov.style.display = '';
+      $('.hx', hov).setAttribute('x1', x); $('.hx', hov).setAttribute('x2', x);
+      var ha = $('.ha', hov), hs = $('.hs', hov);
+      ha.setAttribute('cx', x); ha.setAttribute('cy', Y(ca[d - 1]));
+      if (d <= cs.length) { hs.style.display = ''; hs.setAttribute('cx', x); hs.setAttribute('cy', Y(cs[d - 1])); } else hs.style.display = 'none';
+      var tx = x + 16 + 214 > W ? x - 16 - 214 : x + 16;
+      tip.setAttribute('transform', 'translate(' + tx + ',' + (T + 2) + ')');
+      var t = [];
+      if (d <= cs.length) t = ['9월 ' + d + '일', '누적 ' + fmt(cs[d - 1]) + '원', '그날 ' + fmt(D.sep[d - 1]) + '원', '8월 같은 날 ' + fmt(ca[d - 1]) + '원'];
+      else if (d <= 30) t = ['9월 ' + d + '일', '아직 오지 않은 날', '', '8월 같은 날 ' + fmt(ca[d - 1]) + '원'];
+      else t = ['8월 31일', '8월 합계 ' + fmt(ca[30]) + '원', '', ''];
+      ['t1', 't2', 't3', 't4'].forEach(function(c, j){ $('.' + c, tip).textContent = t[j]; });
+    }
+    hit.addEventListener('pointermove', show);
+    hit.addEventListener('pointerdown', show);
+    hit.addEventListener('pointerleave', function(){ hov.style.display = 'none'; });
+  })();
+
+  // ── 28 캘린더(9월 1일 = 화요일) ──
+  function mix(a, b, t){
+    var pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+    var ch = function(sh){ var x = (pa >> sh) & 255, y = (pb >> sh) & 255; return Math.round(x + (y - x) * t); };
+    return 'rgb(' + ch(16) + ',' + ch(8) + ',' + ch(0) + ')';
+  }
+  function man(v){ return v >= 10000 ? (Math.round(v / 1000) / 10).toFixed(1).replace(/\.0$/, '') + '만' : fmt(v); }
+  (function cal(){
+    var grid = $('#calGrid'); if (!grid) return;
+    var max = Math.max.apply(null, D.sep), today = 27, html = '<div class="cell blank"></div><div class="cell blank"></div>';
+    for (var d = 1; d <= 30; d++) {
+      var v = D.sep[d - 1] || 0, cls = 'cell', style = '--i:' + d + ';', inner = '<b>' + d + '</b>';
+      if (d > today) cls += ' fut';
+      else {
+        var t = v > 0 ? Math.sqrt(v / max) : 0;
+        style += '--c:' + mix('#EEF3FB', '#0B4FD1', t) + ';' + (t > .55 ? '--t:#fff;' : '');
+        inner += '<small>' + (v ? man(v) : '–') + '</small>';
+        if (d === today) cls += ' today';
+      }
+      html += '<div class="' + cls + '" style="' + style + '" title="9월 ' + d + '일 · ' + (d > today ? '아직' : fmt(v) + '원') + '">' + inner + '</div>';
+    }
+    grid.innerHTML = html;
+  })();
+
+  // ── 34 월별 막대(마우스를 올리면 금액) ──
+  (function bars(){
+    var host = $('#monthBars'); if (!host) return;
+    var W = 680, H = 300, L = 44, R = 670, T = 20, B = 262, MAXV = 7000000, n = D.months.length, slot = (R - L) / n, bw = 30, avg = 3578292;
+    var Y = function(v){ return B - v / MAXV * (B - T); }, s = '';
+    [2, 4, 6].forEach(function(m){ var y = Y(m * 1e6); s += '<line class="grid-l" x1="' + L + '" x2="' + R + '" y1="' + y + '" y2="' + y + '"/><text class="ax-t" x="' + (L - 10) + '" y="' + (y + 4) + '" text-anchor="end">' + m * 100 + '만</text>'; });
+    D.months.forEach(function(m, i){
+      var x = L + slot * i + (slot - bw) / 2, v = m[1], mo = +m[0].slice(5), last = i === n - 1;
+      s += '<g class="bar-g' + (last ? ' cur' : '') + (mo === 7 ? ' jul' : '') + '" style="--i:' + i + '">';
+      if (last) s += '<rect class="p" x="' + x + '" y="' + Y(D.projected) + '" width="' + bw + '" height="' + (Y(v) - Y(D.projected)) + '" rx="4"/>';
+      s += '<rect class="b" x="' + x + '" y="' + Y(v) + '" width="' + bw + '" height="' + (B - Y(v)) + '" rx="5"/>';
+      s += '<text class="v" x="' + (x + bw / 2) + '" y="' + (Y(last ? D.projected : v) - 10) + '" text-anchor="middle">' + (v / 10000).toFixed(1) + '만</text>';
+      s += '<text class="ax-t" x="' + (x + bw / 2) + '" y="' + (B + 24) + '" text-anchor="middle">' + mo + '</text>';
+      s += '<rect x="' + (L + slot * i) + '" y="' + T + '" width="' + slot + '" height="' + (B - T) + '" fill="transparent"><title>' + m[0].slice(0, 4) + '년 ' + mo + '월 · ' + fmt(v) + '원' + (last ? ' (진행 중)' : '') + '</title></rect></g>';
+    });
+    s += '<line x1="' + L + '" x2="' + R + '" y1="' + Y(avg) + '" y2="' + Y(avg) + '" stroke="#0B4FD1" stroke-width="1.5" stroke-dasharray="5 5"/>';
+    s += '<text class="ax-t" x="' + R + '" y="' + (Y(avg) - 9) + '" text-anchor="end" style="fill:#0B4FD1;font-weight:600">월평균 357.8만</text>';
+    host.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="최근 12개월 월별 지출 막대그래프">' + s + '</svg>';
+  })();
+
+  // ── 시작: 주소의 #번호(예: #12, 단계는 #12-1)로 바로 가기 ──
+  slides.forEach(function(s){ s.classList.remove('on'); s.setAttribute('aria-hidden', 'true'); s.inert = true; svgs(s, false); });
+  function fromHash(){ var m = /^#(\d+)(?:-(\d+))?$/.exec(location.hash || ''); return m ? [+m[1] - 1, +(m[2] || 0)] : null; }
+  var h0 = fromHash();
+  go(h0 ? h0[0] : 0, h0 ? h0[1] : 0, true);
+  window.addEventListener('hashchange', function(){ var h = fromHash(); if (h && (h[0] !== cur || h[1] !== step)) go(h[0], h[1]); });
+})();
+</script>

@@ -1,0 +1,10 @@
+{
+  "name": "expense-widget-worker",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "지출 위젯 계산 로직 정본 — n8n/build_banksalad_node.py가 이 src를 n8n Code 노드로 생성한다",
+  "scripts": {
+    "test": "node --test test/*.mjs"
+  }
+}

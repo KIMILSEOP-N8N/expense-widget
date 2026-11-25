@@ -1,0 +1,15 @@
+.env
+node_modules/
+.wrangler/
+.DS_Store
+*.xcuserdatad/
+xcuserdata/
+build/
+DerivedData/
+
+# 비밀값 — 앱 토큰은 저장소에 올리지 않는다(Secrets.swift.example만)
+ExpenseWidget/ExpenseWidget/Secrets.swift
+
+# 발표자료: 이름이 보이는 편집 전 캡처 원본, 폴더 백업 압축본
+presentation/shots/_orig/
+presentation/*.zip

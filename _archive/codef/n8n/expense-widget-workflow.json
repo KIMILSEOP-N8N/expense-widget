@@ -1,0 +1,536 @@
+{
+  "name": "지출 확인 위젯 백엔드 (CODEF -> 요약 캐시 -> 웹훅)",
+  "nodes": [
+    {
+      "id": "스케줄 (매시간)",
+      "name": "스케줄 (매시간)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -200,
+        -200
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 * * * *"
+            }
+          ]
+        },
+        "timezone": "Asia/Seoul"
+      }
+    },
+    {
+      "id": "설정값",
+      "name": "설정값",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        20,
+        -200
+      ],
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "connectedId",
+              "name": "connectedId",
+              "type": "string",
+              "value": "<여기에_현대카드_connectedId_입력>"
+            },
+            {
+              "id": "organization",
+              "name": "organization",
+              "type": "string",
+              "value": "0302"
+            },
+            {
+              "id": "loginCardNo",
+              "name": "loginCardNo",
+              "type": "string",
+              "value": "<여기에_카드번호_16자리_입력>"
+            },
+            {
+              "id": "cardPasswordEnc",
+              "name": "cardPasswordEnc",
+              "type": "string",
+              "value": "<여기에_RSA암호화된_카드비밀번호_입력>"
+            },
+            {
+              "id": "codefDomain",
+              "name": "codefDomain",
+              "type": "string",
+              "value": "https://development.codef.io"
+            },
+            {
+              "id": "budget",
+              "name": "budget",
+              "type": "number",
+              "value": "0"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "CODEF 토큰 발급",
+      "name": "CODEF 토큰 발급",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        260,
+        -200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://oauth.codef.io/oauth/token",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBasicAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "grant_type",
+              "value": "client_credentials"
+            },
+            {
+              "name": "scope",
+              "value": "read"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "PLACEHOLDER_CREATE_ME",
+          "name": "CODEF Basic Auth (expense-widget)"
+        }
+      }
+    },
+    {
+      "id": "요청 바디 생성",
+      "name": "요청 바디 생성",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        -200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const cfg = $('설정값').first().json;\nconst now = new Date();\nconst kst = new Date(now.getTime() + 9 * 60 * 60 * 1000);\nconst year = kst.getUTCFullYear();\nconst month = kst.getUTCMonth() + 1;\nconst day = kst.getUTCDate();\nconst pad = (n) => String(n).padStart(2, '0');\nconst startDate = `${year}${pad(month)}01`;\nconst endDate = `${year}${pad(month)}${pad(day)}`;\nconst startYmd = `${year}-${pad(month)}-01`;\nconst endYmd = `${year}-${pad(month)}-${pad(day)}`;\n\n// CODEF는 JSON을 그대로 안 받고, \"JSON 문자열을 URL 인코딩한 것\"을 raw body로 요구한다.\nconst body = {\n  connectedId: cfg.connectedId,\n  organization: cfg.organization,\n  birthDate: '',\n  startDate,\n  endDate,\n  orderBy: '0',\n  inquiryType: '1', // 전체조회 (카드별 조회 \"0\"은 cardNo 필수라 안 씀)\n  cardNo: '',\n  loginCardNo: cfg.loginCardNo,     // 현대카드: 아이디로그인 카드비번 인증에 필요\n  cardPassword: cfg.cardPasswordEnc, // setup 스크립트가 미리 RSA 암호화해 둔 값\n  memberStoreInfoType: '0',\n};\n\nreturn [{ json: {\n  requestBody: encodeURIComponent(JSON.stringify(body)),\n  startYmd, endYmd, daysElapsed: day,\n} }];"
+      }
+    },
+    {
+      "id": "CODEF 승인내역 조회",
+      "name": "CODEF 승인내역 조회",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        740,
+        -200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// CODEF 승인내역 조회 — HTTP Request 노드 대신 helpers.httpRequest 로 직접 호출.\n// (HTTP Request v4.4 는 이 조합에서 응답 직렬화 중 TLSSocket 순환 참조로 실패한다)\nconst cfg = $('설정값').first().json;\nconst token = $('CODEF 토큰 발급').first().json.access_token;\nconst meta = $('요청 바디 생성').first().json;\n\nlet text;\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST',\n    url: `${cfg.codefDomain}/v1/kr/card/p/account/approval-list`,\n    headers: {\n      Authorization: `Bearer ${token}`,\n      Accept: 'application/json',\n      'Content-Type': 'text/plain',\n    },\n    body: meta.requestBody,   // JSON을 URL 인코딩한 문자열 (CODEF 규약)\n    json: false,              // 파싱하지 말고 원문 문자열로\n    returnFullResponse: false,\n    timeout: 120000,\n  });\n  text = typeof res === 'string' ? res : JSON.stringify(res);\n} catch (err) {\n  // 실패해도 순환 참조 객체를 그대로 올리지 않는다 — 필요한 정보만 문자열로\n  const status = err?.statusCode ?? err?.response?.status ?? '';\n  const bodyTxt = typeof err?.response?.body === 'string'\n    ? err.response.body\n    : (err?.response?.body ? JSON.stringify(err.response.body) : '');\n  throw new Error(`CODEF 호출 실패 status=${status} ${String(err?.message ?? '').slice(0, 200)} ${bodyTxt.slice(0, 300)}`);\n}\n\nreturn [{ json: { data: text } }];"
+      }
+    },
+    {
+      "id": "정규화 · 집계",
+      "name": "정규화 · 집계",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        980,
+        -200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const raw = $json.data;\nconst cfg = $('설정값').first().json;\nconst meta = $('요청 바디 생성').first().json;\n\nlet parsed;\ntry {\n  parsed = JSON.parse(decodeURIComponent(String(raw).replace(/\\+/g, ' ')));\n} catch (e) {\n  parsed = JSON.parse(raw);\n}\n\nconst code = parsed?.result?.code ?? 'UNKNOWN';\nif (code !== 'CF-00000') {\n  return [{ json: {\n    error: true, code,\n    message: parsed?.result?.message ?? '',\n    extraMessage: parsed?.result?.extraMessage ?? '',\n  } }];\n}\n\nlet rows = parsed?.data ?? [];\nif (!Array.isArray(rows)) {\n  if (Array.isArray(rows?.resApprovalList)) rows = rows.resApprovalList;\n  else if (rows && typeof rows === 'object') rows = [rows]; // 단건은 객체형\n  else rows = [];\n}\n\nfunction pick(row, keys) {\n  for (const k of keys) {\n    const v = row?.[k];\n    if (v !== undefined && v !== null && String(v).trim() !== '') return String(v).trim();\n  }\n  return '';\n}\nfunction parseAmount(v) {\n  const n = Number(String(v ?? '').replace(/[^0-9.-]/g, ''));\n  return Number.isFinite(n) ? n : 0;\n}\nfunction parseDate(v) {\n  const d = String(v ?? '').replace(/\\D/g, '');\n  if (d.length < 8) return '';\n  return `${d.slice(0,4)}-${d.slice(4,6)}-${d.slice(6,8)}`;\n}\nfunction parseTime(v) {\n  const d = String(v ?? '').replace(/\\D/g, '').padStart(4, '0');\n  return `${d.slice(0,2)}:${d.slice(2,4)}`;\n}\n\nconst CATEGORY_RULES = [\n  { name: '카페', keywords: ['스타벅스', 'STARBUCKS', '투썸', '이디야', '메가커피', '컴포즈', '빽다방', '커피', 'COFFEE', '카페', '폴바셋', '할리스', '탐앤탐스', '파스쿠찌'] },\n  { name: '편의점', keywords: ['GS25', 'CU ', 'CU-', '씨유', '세븐일레븐', '7-ELEVEN', '이마트24', '미니스톱', '편의점'] },\n  { name: '배달', keywords: ['배달의민족', '배민', '쿠팡이츠', '요기요', '땡겨요', '배달'] },\n  { name: '식비', keywords: ['식당', '음식', '한식', '중식', '일식', '분식', '치킨', '피자', '버거', '맥도날드', '롯데리아', '버거킹', '김밥', '국밥', '고기', '삼겹', '곱창', '초밥', '파스타', '베이커리', '파리바게', '뚜레쥬르', '떡볶이', '푸드', 'FOOD', '주점', '포차', '이자카야', '호프'] },\n  { name: '마트/장보기', keywords: ['이마트', '홈플러스', '롯데마트', '코스트코', 'COSTCO', '마켓컬리', '컬리', '오아시스', '농협하나로', '하나로마트', '마트', '슈퍼'] },\n  { name: '교통', keywords: ['지하철', '철도', '코레일', 'KORAIL', '버스', '택시', '카카오T', 'TMONEY', '티머니', '캐시비', '고속도로', '하이패스', '주차', '통행료', 'SRT'] },\n  { name: '주유', keywords: ['주유', 'SK에너지', 'GS칼텍스', 'S-OIL', '현대오일뱅크', '오일뱅크', '충전소', 'EV충전'] },\n  { name: '쇼핑', keywords: ['쿠팡', 'COUPANG', '11번가', 'G마켓', '지마켓', '옥션', 'SSG', '무신사', '지그재그', '에이블리', '올리브영', '다이소', '백화점', '아울렛', '네이버페이', '스마트스토어', 'AMAZON'] },\n  { name: '구독/디지털', keywords: ['NETFLIX', '넷플릭스', 'YOUTUBE', '유튜브', 'SPOTIFY', '스포티파이', 'APPLE', '애플', 'GOOGLE', '구글', 'MICROSOFT', 'ADOBE', 'OPENAI', 'ANTHROPIC', 'CLAUDE', 'AWS', 'ICLOUD', '멜론', '왓챠', '티빙', 'WAVVE', '쿠팡플레이', '디즈니', 'CHATGPT', 'NOTION', 'GITHUB'] },\n  { name: '통신', keywords: ['SKT', 'KT ', 'LGU', 'LG유플러스', '유플러스', '통신', '텔레콤', '알뜰폰'] },\n  { name: '의료/건강', keywords: ['병원', '의원', '약국', '치과', '한의원', '피부과', '정형외과', '내과', '건강검진', '클리닉'] },\n  { name: '운동/여가', keywords: ['헬스', '피트니스', 'GYM', '요가', '필라테스', '클라이밍', '수영장', '골프', 'CGV', '메가박스', '롯데시네마', '영화', '공연', '전시', 'PC방', '노래방', '볼링'] },\n  { name: '주거/공과금', keywords: ['관리비', '전기', '한국전력', '수도', '가스', '도시가스', '월세', '임대료', '보험료', '보험'] },\n  { name: '교육', keywords: ['학원', '교육', '강의', '인프런', '패스트캠퍼스', '클래스101', '서점', '교보문고', 'YES24', '알라딘', '도서'] },\n  { name: '이체/송금', keywords: ['이체', '송금', '자동이체', 'ATM', '출금'] },\n];\n\nfunction categorize(merchant) {\n  if (!merchant) return '기타';\n  const upper = merchant.toUpperCase();\n  for (const rule of CATEGORY_RULES) {\n    if (rule.keywords.some((k) => upper.includes(k.toUpperCase()))) return rule.name;\n  }\n  return '기타';\n}\n\n// resCancelYN: \"0\"정상 \"1\"취소 \"2\"부분취소 \"3\"거절 (Y/N 로 주는 기관도 있어 함께 처리)\nconst records = [];\nfor (const row of rows) {\n  const cancel = pick(row, ['resCancelYN', 'resCancelYn', 'resCancelStatus']).toUpperCase();\n  if (cancel === 'Y' || cancel === '1' || cancel === '3' || cancel === 'TRUE') continue;\n\n  let amount = parseAmount(pick(row, ['resUsedAmount', 'resApprovalAmount', 'resTotalAmount', 'resAmount']));\n  if (cancel === '2') {\n    const canceled = parseAmount(pick(row, ['resCancelAmount', 'resCancelAmt']));\n    if (canceled > 0) amount -= canceled;\n  }\n  if (amount <= 0) continue;\n\n  const date = parseDate(pick(row, ['resUsedDate', 'resApprovalDate', 'resTrDate', 'resDate']));\n  if (!date) continue;\n\n  const merchant = pick(row, ['resMemberStoreName', 'resStoreName', 'resMerchantName', 'resUsedStoreName']) || '가맹점 미상';\n  records.push({\n    date,\n    time: parseTime(pick(row, ['resUsedTime', 'resApprovalTime', 'resTrTime', 'resTime'])),\n    amount,\n    merchant,\n    category: categorize(merchant),\n  });\n}\n\nconst seen = new Set();\nconst unique = [];\nfor (const r of records) {\n  if (r.date < meta.startYmd || r.date > meta.endYmd) continue;\n  const key = `${r.date}|${r.time}|${r.amount}|${r.merchant}`;\n  if (seen.has(key)) continue;\n  seen.add(key);\n  unique.push(r);\n}\n\nlet total = 0;\nconst byCategoryMap = new Map();\nconst byDayMap = new Map();\nfor (const r of unique) {\n  total += r.amount;\n  const cat = byCategoryMap.get(r.category) ?? { name: r.category, amount: 0, count: 0 };\n  cat.amount += r.amount;\n  cat.count += 1;\n  byCategoryMap.set(r.category, cat);\n  byDayMap.set(r.date, (byDayMap.get(r.date) ?? 0) + r.amount);\n}\n\nconst byDay = [];\nfor (let d = 1; d <= meta.daysElapsed; d++) {\n  const ymd = `${meta.startYmd.slice(0, 8)}${String(d).padStart(2, '0')}`;\n  byDay.push({ date: ymd, amount: byDayMap.get(ymd) ?? 0 });\n}\nconst byCategory = [...byCategoryMap.values()].sort((a, b) => b.amount - a.amount);\nconst recent = [...unique].sort((a, b) => `${b.date}${b.time}`.localeCompare(`${a.date}${a.time}`)).slice(0, 20);\n\nconst budget = Number(cfg.budget) || 0;\nconst dailyAverage = meta.daysElapsed > 0 ? Math.round(total / meta.daysElapsed) : 0;\nconst daysInMonth = new Date(Date.UTC(Number(meta.endYmd.slice(0, 4)), Number(meta.endYmd.slice(5, 7)), 0)).getUTCDate();\n\nconst summary = {\n  updatedAt: new Date().toISOString(),\n  periodStart: meta.startYmd,\n  periodEnd: meta.endYmd,\n  daysElapsed: meta.daysElapsed,\n  daysInMonth,\n  total,\n  todayTotal: byDayMap.get(meta.endYmd) ?? 0,\n  transactionCount: unique.length,\n  dailyAverage,\n  projectedMonth: dailyAverage * daysInMonth,\n  budget,\n  budgetRemaining: budget > 0 ? budget - total : 0,\n  byCategory,\n  byDay,\n  recent,\n};\n\nreturn [{ json: { error: false, summary } }];"
+      }
+    },
+    {
+      "id": "캐시에 저장",
+      "name": "캐시에 저장",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1220,
+        -200
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nconst result = $json;\n\nif (result.error) {\n  // 이번 조회는 실패 — 기존 캐시를 덮어쓰지 않는다 (위젯/대시보드가 0원으로 깜빡이는 것 방지)\n  if (staticData.cachedSummary) {\n    staticData.cachedSummary.hasSourceError = true;\n    staticData.cachedSummary.stale = true;\n    staticData.cachedSummary.lastError = `${result.code} ${result.message} ${result.extraMessage}`.trim();\n  }\n  return [{ json: { ok: false, error: result } }];\n}\n\nresult.summary.hasSourceError = false;\nresult.summary.stale = false;\nstaticData.cachedSummary = result.summary;\nreturn [{ json: { ok: true, summary: result.summary } }];"
+      }
+    },
+    {
+      "id": "웹훅 GET",
+      "name": "웹훅 GET",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        200
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "expense-summary",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "expense-summary-get"
+    },
+    {
+      "id": "설정값 (웹훅)",
+      "name": "설정값 (웹훅)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        20,
+        200
+      ],
+      "parameters": {
+        "mode": "manual",
+        "duplicateItem": false,
+        "assignments": {
+          "assignments": [
+            {
+              "id": "apiToken",
+              "name": "apiToken",
+              "type": "string",
+              "value": "<여기에_웹_대시보드용_Bearer_토큰_직접_설정>"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "인증 확인",
+      "name": "인증 확인",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        260,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "auth-check",
+              "leftValue": "={{ ($('웹훅 GET').first().json.headers.authorization || '').replace(/^Bearer\\s+/i, '') }}",
+              "rightValue": "={{ $('설정값 (웹훅)').first().json.apiToken }}",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "캐시에서 읽기",
+      "name": "캐시에서 읽기",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const staticData = $getWorkflowStaticData('global');\nconst summary = staticData.cachedSummary;\nif (!summary) {\n  return [{ json: {\n    status: 404,\n    body: { error: '아직 캐시된 데이터가 없습니다. 스케줄이 한 번 더 실행될 때까지 기다려주세요 (매시간 정각).' },\n  } }];\n}\nreturn [{ json: { status: 200, body: summary } }];"
+      }
+    },
+    {
+      "id": "응답 반환",
+      "name": "응답 반환",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        740,
+        100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.body }}",
+        "options": {
+          "responseCode": "={{ $json.status }}",
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "access-control-allow-origin",
+                "value": "*"
+              },
+              {
+                "name": "access-control-allow-methods",
+                "value": "GET, OPTIONS"
+              },
+              {
+                "name": "access-control-allow-headers",
+                "value": "authorization, content-type"
+              },
+              {
+                "name": "access-control-max-age",
+                "value": "86400"
+              },
+              {
+                "name": "cache-control",
+                "value": "no-store"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "인증 실패 응답",
+      "name": "인증 실패 응답",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        500,
+        320
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { error: '인증 실패. Authorization: Bearer <토큰> 헤더를 확인하세요.' } }}",
+        "options": {
+          "responseCode": 401,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "access-control-allow-origin",
+                "value": "*"
+              },
+              {
+                "name": "access-control-allow-methods",
+                "value": "GET, OPTIONS"
+              },
+              {
+                "name": "access-control-allow-headers",
+                "value": "authorization, content-type"
+              },
+              {
+                "name": "access-control-max-age",
+                "value": "86400"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "웹훅 OPTIONS",
+      "name": "웹훅 OPTIONS",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -200,
+        460
+      ],
+      "parameters": {
+        "httpMethod": "OPTIONS",
+        "path": "expense-summary",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "expense-summary-options"
+    },
+    {
+      "id": "OPTIONS 응답",
+      "name": "OPTIONS 응답",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        260,
+        460
+      ],
+      "parameters": {
+        "respondWith": "noData",
+        "options": {
+          "responseCode": 204,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "access-control-allow-origin",
+                "value": "*"
+              },
+              {
+                "name": "access-control-allow-methods",
+                "value": "GET, OPTIONS"
+              },
+              {
+                "name": "access-control-allow-headers",
+                "value": "authorization, content-type"
+              },
+              {
+                "name": "access-control-max-age",
+                "value": "86400"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "스케줄 (매시간)": {
+      "main": [
+        [
+          {
+            "node": "설정값",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "설정값": {
+      "main": [
+        [
+          {
+            "node": "CODEF 토큰 발급",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODEF 토큰 발급": {
+      "main": [
+        [
+          {
+            "node": "요청 바디 생성",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "요청 바디 생성": {
+      "main": [
+        [
+          {
+            "node": "CODEF 승인내역 조회",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CODEF 승인내역 조회": {
+      "main": [
+        [
+          {
+            "node": "정규화 · 집계",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "정규화 · 집계": {
+      "main": [
+        [
+          {
+            "node": "캐시에 저장",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "웹훅 GET": {
+      "main": [
+        [
+          {
+            "node": "설정값 (웹훅)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "설정값 (웹훅)": {
+      "main": [
+        [
+          {
+            "node": "인증 확인",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "인증 확인": {
+      "main": [
+        [
+          {
+            "node": "캐시에서 읽기",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "인증 실패 응답",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "캐시에서 읽기": {
+      "main": [
+        [
+          {
+            "node": "응답 반환",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "웹훅 OPTIONS": {
+      "main": [
+        [
+          {
+            "node": "OPTIONS 응답",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": {
+    "note": "배포본에서 역동기화(2026-08-26). 비밀값은 플레이스홀더로 치환됨."
+  }
+}

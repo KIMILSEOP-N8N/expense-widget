@@ -1,0 +1,14 @@
+{
+  "name": "expense-widget-setup",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "_comment_use_system_ca": "이 PC는 보안 프로그램이 HTTPS에 자체 루트 CA를 끼워넣어, Node 기본 CA 목록으로는 SELF_SIGNED_CERT_IN_CHAIN 오류가 난다. --use-system-ca 로 윈도우 인증서 저장소를 쓰게 한다(Node 22.15+ 필요). NODE_TLS_REJECT_UNAUTHORIZED=0 은 검증을 통째로 끄는 것이라 절대 쓰지 말 것.",
+  "scripts": {
+    "step1": "node --use-system-ca 1-create-connected-id.mjs",
+    "step2": "node --use-system-ca 2-test-fetch.mjs",
+    "step2:raw": "node --use-system-ca 2-test-fetch.mjs --raw",
+    "step3": "node --use-system-ca 3-make-secrets.mjs",
+    "set-card-pw": "node --use-system-ca set-card-password.mjs"
+  }
+}

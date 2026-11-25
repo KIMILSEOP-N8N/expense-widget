@@ -1,0 +1,557 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<!--
+  이 파일은 브라우저에서 바로 열 수 있는 독립 문서입니다.
+  같은 내용이 Artifact로도 게시돼 있습니다:
+    https://claude.ai/code/artifact/9867b36f-0a4a-417f-ae53-64f849c53ba7
+  Artifact를 갱신할 때는 이 파일에서 <!doctype>~<head> 껍데기와 </body></html>을
+  걷어낸 '본문 조각' 형태로 게시해야 합니다 (Artifact가 껍데기를 직접 붙이므로).
+-->
+<title>지출 위젯 구축 기록</title>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+
+<style>
+  :root {
+    --ground:     #f5f7f7;
+    --panel:      #ffffff;
+    --sunk:       #eceff0;
+    --ink:        #0d1417;
+    --ink-2:      #47555a;
+    --ink-3:      #7d8b90;
+    --rule:       #dde3e4;
+    --rule-firm:  #c3ccce;
+    --live:       #0e7c86;
+    --live-soft:  #d9eef0;
+    --warn:       #9c5a06;
+    --warn-soft:  #f6ead6;
+    --stop:       #962f33;
+    --stop-soft:  #f6dedf;
+    --sans: "IBM Plex Sans KR", system-ui, -apple-system, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground:    #0d1418;
+      --panel:     #151e23;
+      --sunk:      #101a1e;
+      --ink:       #e4ecef;
+      --ink-2:     #a3b2b8;
+      --ink-3:     #71828a;
+      --rule:      #243139;
+      --rule-firm: #35464f;
+      --live:      #3fc6d2;
+      --live-soft: #10353b;
+      --warn:      #e2a04a;
+      --warn-soft: #38290f;
+      --stop:      #e8767b;
+      --stop-soft: #3a1a1c;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground:    #0d1418;
+    --panel:     #151e23;
+    --sunk:      #101a1e;
+    --ink:       #e4ecef;
+    --ink-2:     #a3b2b8;
+    --ink-3:     #71828a;
+    --rule:      #243139;
+    --rule-firm: #35464f;
+    --live:      #3fc6d2;
+    --live-soft: #10353b;
+    --warn:      #e2a04a;
+    --warn-soft: #38290f;
+    --stop:      #e8767b;
+    --stop-soft: #3a1a1c;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.65;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; padding: 56px 22px 96px; }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--ink-3);
+    margin: 0 0 10px;
+  }
+  h1 {
+    font-size: clamp(28px, 5vw, 40px);
+    font-weight: 700;
+    letter-spacing: -.02em;
+    line-height: 1.18;
+    text-wrap: balance;
+    margin: 0 0 14px;
+  }
+  .lede { font-size: 17px; color: var(--ink-2); margin: 0; max-width: 62ch; }
+
+  h2 {
+    font-size: 21px; font-weight: 600; letter-spacing: -.01em;
+    margin: 0 0 6px; text-wrap: balance;
+  }
+  h3 { font-size: 15px; font-weight: 600; margin: 0 0 4px; }
+  p { margin: 0 0 14px; max-width: 68ch; }
+  section { margin-top: 52px; }
+  .sec-note { color: var(--ink-2); font-size: 14.5px; margin: 0 0 22px; max-width: 68ch; }
+
+  .rule { height: 1px; background: var(--rule); border: 0; margin: 0 0 22px; }
+
+  /* 현재 상태 스트립 */
+  .state {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 1px; background: var(--rule); border: 1px solid var(--rule);
+    border-radius: 10px; overflow: hidden; margin-top: 30px;
+  }
+  .state div { background: var(--panel); padding: 15px 17px; }
+  .state dt {
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--ink-3); margin: 0 0 5px;
+  }
+  .state dd {
+    margin: 0; font-size: 20px; font-weight: 600;
+    font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+  }
+  .state dd small { font-size: 12.5px; font-weight: 400; color: var(--ink-2); }
+
+  figure { margin: 0 0 8px; }
+  figure svg { display: block; width: 100%; max-width: 100%; height: auto; }
+  .fig-shell {
+    background: var(--panel); border: 1px solid var(--rule);
+    border-radius: 10px; padding: 22px 18px 16px; overflow-x: auto;
+  }
+  figcaption {
+    font-size: 13px; color: var(--ink-2); margin-top: 14px;
+    padding-top: 12px; border-top: 1px solid var(--rule); max-width: 66ch;
+  }
+
+  /* 타임라인 */
+  ol.tl { list-style: none; margin: 0; padding: 0; }
+  ol.tl > li {
+    display: grid; grid-template-columns: 62px 1fr; gap: 18px;
+    padding: 20px 0; border-top: 1px solid var(--rule);
+  }
+  ol.tl > li:last-child { border-bottom: 1px solid var(--rule); }
+  .tl-n {
+    font-family: var(--mono); font-size: 11px; letter-spacing: .1em;
+    color: var(--ink-3); padding-top: 3px;
+  }
+  .tl-n b { display: block; font-size: 22px; color: var(--live); letter-spacing: -.02em; }
+  .tl-body p { margin: 0 0 8px; font-size: 14.5px; color: var(--ink-2); }
+  .tl-body p:last-child { margin-bottom: 0; }
+  .tl-body strong { color: var(--ink); font-weight: 600; }
+
+  ul.tags { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; padding: 0; }
+  ul.tags li {
+    font-family: var(--mono); font-size: 11px; padding: 2px 8px;
+    border-radius: 999px; background: var(--sunk); color: var(--ink-2);
+    border: 1px solid var(--rule);
+  }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .tbl-shell { overflow-x: auto; border: 1px solid var(--rule); border-radius: 10px; background: var(--panel); }
+  th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--rule); vertical-align: top; }
+  thead th {
+    font-family: var(--mono); font-size: 10.5px; letter-spacing: .1em;
+    text-transform: uppercase; color: var(--ink-3); font-weight: 500;
+    background: var(--sunk); white-space: nowrap;
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  td code, p code, li code { font-family: var(--mono); font-size: 12.5px; background: var(--sunk); padding: 1px 5px; border-radius: 4px; }
+  .sym { font-family: var(--mono); font-weight: 600; white-space: nowrap; }
+  .sym.stop { color: var(--stop); }
+  .sym.warn { color: var(--warn); }
+  .sym.live { color: var(--live); }
+
+  .callout {
+    border: 1px solid var(--rule); border-left: 3px solid var(--warn);
+    background: var(--panel); border-radius: 0 10px 10px 0;
+    padding: 16px 18px; margin: 22px 0 0;
+  }
+  .callout h3 { color: var(--warn); font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; }
+  .callout p { margin: 0; font-size: 14px; color: var(--ink-2); }
+
+  .urls { display: grid; gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: 10px; overflow: hidden; }
+  .urls div { background: var(--panel); padding: 14px 16px; }
+  .urls dt { font-size: 12.5px; color: var(--ink-2); margin-bottom: 4px; }
+  .urls dd { margin: 0; font-family: var(--mono); font-size: 12.5px; word-break: break-all; color: var(--live); }
+
+  footer { margin-top: 60px; padding-top: 20px; border-top: 1px solid var(--rule); color: var(--ink-3); font-size: 12.5px; }
+</style>
+</head>
+<body>
+
+
+<div class="wrap">
+
+  <p class="eyebrow">expense-widget · 제로베이스 → 라이브</p>
+  <h1>개인 지출 위젯을 만들기까지</h1>
+  <p class="lede">
+    “내 카드값을 아이폰 홈화면에서 보고 싶다”에서 시작해, 개인이 자기 금융데이터를
+    프로그램으로 가져올 수 있는 경로를 전부 확인하고, 실제로 도는 서비스까지 올린 기록입니다.
+  </p>
+
+  <dl class="state">
+    <div><dt>이번 달 집계</dt><dd>1,660,993<small> 원</small></dd></div>
+    <div><dt>거래</dt><dd>65<small> 건 / 원본 67</small></dd></div>
+    <div><dt>테스트</dt><dd>35<small> 개 통과</small></dd></div>
+    <div><dt>응답</dt><dd>0.47<small> 초</small></dd></div>
+  </dl>
+
+  <section>
+    <h2>1. 왜 CODEF였나</h2>
+    <p class="sec-note">
+      가장 오래 걸린 건 코딩이 아니라 <strong>경로 선택</strong>이었습니다. 네 갈래를 모두 확인했고,
+      세 갈래가 각기 다른 지점에서 끊겼습니다.
+    </p>
+
+    <div class="fig-shell">
+      <figure>
+        <svg viewBox="0 0 860 400" role="img"
+             aria-label="데이터 취득 경로 네 갈래. 오픈뱅킹·마이데이터 API는 법인 전용이라 진입 불가, 마이데이터 앱은 데이터를 앱 밖으로 꺼낼 수 없어 차단, 문자 파싱은 도달하지만 소급 조회와 누락 복구가 안 됨, CODEF 스크래핑만 자격증명을 넘기는 대가로 완전히 도달함.">
+          <defs>
+            <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+            </marker>
+            <marker id="ar-live" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="var(--live)"/>
+            </marker>
+            <marker id="ar-warn" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="var(--warn)"/>
+            </marker>
+          </defs>
+
+          <text x="16" y="26" font-family="var(--mono)" font-size="11" fill="var(--ink-3)" letter-spacing="1.5">경로</text>
+          <text x="330" y="26" font-family="var(--mono)" font-size="11" fill="var(--ink-3)" letter-spacing="1.5">막힌 지점</text>
+          <text x="700" y="26" font-family="var(--mono)" font-size="11" fill="var(--ink-3)" letter-spacing="1.5">목표</text>
+
+          <!-- 목표 -->
+          <rect x="694" y="44" width="150" height="300" rx="9" fill="var(--sunk)" stroke="var(--rule-firm)"/>
+          <text x="769" y="182" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">내 위젯에</text>
+          <text x="769" y="202" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">숫자 띄우기</text>
+
+          <!-- 1행: 오픈뱅킹 / 마이데이터 API -->
+          <rect x="16" y="52" width="196" height="52" rx="8" fill="var(--panel)" stroke="var(--rule-firm)"/>
+          <text x="30" y="74" font-size="13" font-weight="600" fill="var(--ink)">오픈뱅킹 · 마이데이터</text>
+          <text x="30" y="92" font-size="11.5" fill="var(--ink-3)">금융결제원 / 금융위 인가</text>
+          <line x1="212" y1="78" x2="300" y2="78" stroke="currentColor" stroke-width="1.4" opacity=".45"/>
+          <line x1="316" y1="60" x2="336" y2="96" stroke="var(--stop)" stroke-width="2.6"/>
+          <line x1="336" y1="60" x2="316" y2="96" stroke="var(--stop)" stroke-width="2.6"/>
+          <text x="352" y="74" font-size="12.5" font-weight="600" fill="var(--stop)">이용기관 등록이 법인 전용</text>
+          <text x="352" y="92" font-size="11.5" fill="var(--ink-3)">개인은 신청 자체가 불가</text>
+
+          <!-- 2행: 마이데이터 앱 -->
+          <rect x="16" y="128" width="196" height="52" rx="8" fill="var(--panel)" stroke="var(--rule-firm)"/>
+          <text x="30" y="150" font-size="13" font-weight="600" fill="var(--ink)">네이버페이 · 토스 앱</text>
+          <text x="30" y="168" font-size="11.5" fill="var(--ink-3)">인가 사업자의 통합조회</text>
+          <line x1="212" y1="154" x2="300" y2="154" stroke="currentColor" stroke-width="1.4" opacity=".45"/>
+          <line x1="316" y1="136" x2="336" y2="172" stroke="var(--stop)" stroke-width="2.6"/>
+          <line x1="336" y1="136" x2="316" y2="172" stroke="var(--stop)" stroke-width="2.6"/>
+          <text x="352" y="150" font-size="12.5" font-weight="600" fill="var(--stop)">앱 밖으로 못 꺼냄</text>
+          <text x="352" y="168" font-size="11.5" fill="var(--ink-3)">조회는 되지만 API가 없음</text>
+
+          <!-- 3행: 문자 파싱 -->
+          <rect x="16" y="204" width="196" height="52" rx="8" fill="var(--panel)" stroke="var(--warn)"/>
+          <text x="30" y="226" font-size="13" font-weight="600" fill="var(--ink)">문자 파싱 (단축어)</text>
+          <text x="30" y="244" font-size="11.5" fill="var(--ink-3)">자격증명 불필요</text>
+          <line x1="212" y1="230" x2="688" y2="230" stroke="var(--warn)" stroke-width="1.6"
+                stroke-dasharray="7 5" marker-end="url(#ar-warn)"/>
+          <rect x="352" y="212" width="230" height="36" rx="6" fill="var(--warn-soft)" stroke="var(--warn)" opacity=".95"/>
+          <text x="364" y="228" font-size="12" font-weight="600" fill="var(--warn)">소급 조회 · 누락 복구 불가</text>
+          <text x="364" y="242" font-size="11" fill="var(--ink-2)">놓친 건은 영영 못 찾음</text>
+
+          <!-- 4행: CODEF -->
+          <rect x="16" y="284" width="196" height="52" rx="8" fill="var(--live-soft)" stroke="var(--live)" stroke-width="1.6"/>
+          <text x="30" y="306" font-size="13" font-weight="700" fill="var(--ink)">CODEF 스크래핑</text>
+          <text x="30" y="324" font-size="11.5" fill="var(--ink-2)">개인 가입 가능 · 건당 과금</text>
+          <line x1="212" y1="310" x2="688" y2="310" stroke="var(--live)" stroke-width="2.2" marker-end="url(#ar-live)"/>
+          <rect x="352" y="292" width="230" height="36" rx="6" fill="var(--panel)" stroke="var(--live)"/>
+          <text x="364" y="308" font-size="12" font-weight="600" fill="var(--live)">대가: 카드사 로그인 위탁</text>
+          <text x="364" y="322" font-size="11" fill="var(--ink-2)">ID·PW + 카드번호 · 카드비번</text>
+
+          <line x1="16" y1="268" x2="844" y2="268" stroke="var(--rule)" stroke-width="1" stroke-dasharray="3 4"/>
+          <text x="16" y="360" font-size="11" fill="var(--ink-3)">위 세 갈래를 전부 확인한 뒤에야 아래를 택했습니다 — 되돌아온 적도 두 번 있습니다.</text>
+        </svg>
+        <figcaption>
+          네 경로 중 실선으로 목표까지 닿는 건 CODEF뿐입니다. 문자 파싱은 <em>도달은 하지만</em>
+          점선입니다 — 흘러가는 스트림이라 이번 달 1일부터의 소급이 불가능하고, 한 건 놓치면 복구할 방법이 없습니다.
+          주력 카드가 그 방식이면 총액이 처음부터 틀립니다.
+        </figcaption>
+      </figure>
+    </div>
+
+    <div class="callout">
+      <h3>중간에 두 번 되돌아옴</h3>
+      <p>
+        “카드비밀번호까진 주기 싫다” → 문자 파싱 재검토 → 소급 불가 문제로 복귀.
+        “네이버 현대카드니 네이버에서 되지 않나” → 발급사가 현대카드라 같은 벽, CODEF는 네이버페이를 기관으로 지원하지 않음.
+        공동인증서는 카드비번보다 <em>노출 범위가 더 넓어</em> 대안이 아니라고 판단했습니다.
+      </p>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. 지금 실제로 도는 것</h2>
+    <p class="sec-note">
+      설계의 핵심은 <strong>느린 일과 빠른 일을 떼어놓은 것</strong>입니다. CODEF는 카드사 홈페이지에
+      실제로 로그인해 긁어오므로 10~30초가 걸립니다. 화면이 그걸 직접 기다릴 수는 없습니다.
+    </p>
+
+    <div class="fig-shell">
+      <figure>
+        <svg viewBox="0 0 860 430" role="img"
+             aria-label="런타임 구조. 위쪽 느린 경로는 n8n 스케줄이 매시간 정각에 CODEF를 10에서 30초 걸려 조회해 워크플로우 static data에 캐시한다. 아래쪽 빠른 경로는 아이폰 사파리가 웹훅을 Bearer 토큰으로 호출해 캐시된 요약을 0.47초에 받는다. 페이지 HTML도 같은 n8n의 별도 워크플로우가 서빙하므로 같은 오리진이다.">
+          <defs>
+            <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+            </marker>
+            <marker id="a2-live" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="var(--live)"/>
+            </marker>
+          </defs>
+
+          <!-- 느린 경로 배경 -->
+          <rect x="12" y="34" width="836" height="140" rx="10" fill="var(--sunk)" opacity=".65"/>
+          <text x="28" y="56" font-family="var(--mono)" font-size="10.5" letter-spacing="1.4" fill="var(--ink-3)">느린 쪽 — 매시간 1회, 사람이 안 기다림</text>
+
+          <!-- 현대카드 -->
+          <rect x="28" y="72" width="132" height="70" rx="8" fill="var(--panel)" stroke="var(--rule-firm)"/>
+          <text x="94" y="100" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">현대카드</text>
+          <text x="94" y="118" text-anchor="middle" font-size="11" fill="var(--ink-3)">홈페이지</text>
+          <text x="94" y="132" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--ink-3)">0302</text>
+
+          <line x1="160" y1="107" x2="228" y2="107" stroke="currentColor" stroke-width="1.5" opacity=".5" marker-end="url(#a2)"/>
+          <text x="194" y="99" text-anchor="middle" font-size="10.5" fill="var(--ink-3)">로그인</text>
+          <text x="194" y="122" text-anchor="middle" font-size="10.5" fill="var(--ink-3)">스크래핑</text>
+
+          <!-- CODEF -->
+          <rect x="228" y="72" width="132" height="70" rx="8" fill="var(--panel)" stroke="var(--rule-firm)"/>
+          <text x="294" y="100" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">CODEF</text>
+          <text x="294" y="118" text-anchor="middle" font-size="11" fill="var(--ink-3)">건당 과금</text>
+          <text x="294" y="132" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--warn)">10~30초</text>
+
+          <line x1="360" y1="107" x2="428" y2="107" stroke="currentColor" stroke-width="1.5" opacity=".5" marker-end="url(#a2)"/>
+          <text x="394" y="99" text-anchor="middle" font-size="10.5" fill="var(--ink-3)">67건</text>
+
+          <!-- n8n 스케줄 -->
+          <rect x="428" y="72" width="168" height="70" rx="8" fill="var(--panel)" stroke="var(--rule-firm)"/>
+          <text x="512" y="96" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">n8n · 스케줄</text>
+          <text x="512" y="114" text-anchor="middle" font-size="11" fill="var(--ink-3)">취소·거절 제외 → 집계</text>
+          <text x="512" y="132" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--ink-3)">0 * * * *</text>
+
+          <line x1="596" y1="107" x2="664" y2="107" stroke="currentColor" stroke-width="1.5" opacity=".5" marker-end="url(#a2)"/>
+          <text x="630" y="99" text-anchor="middle" font-size="10.5" fill="var(--ink-3)">65건</text>
+
+          <!-- 캐시 -->
+          <rect x="664" y="72" width="156" height="70" rx="8" fill="var(--live-soft)" stroke="var(--live)" stroke-width="1.6"/>
+          <text x="742" y="98" text-anchor="middle" font-size="13" font-weight="700" fill="var(--ink)">요약 캐시</text>
+          <text x="742" y="116" text-anchor="middle" font-size="11" fill="var(--ink-2)">static data</text>
+          <text x="742" y="133" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--ink-2)">1,660,993원</text>
+
+          <!-- 빠른 경로 -->
+          <rect x="12" y="206" width="836" height="150" rx="10" fill="var(--sunk)" opacity=".65"/>
+          <text x="28" y="228" font-family="var(--mono)" font-size="10.5" letter-spacing="1.4" fill="var(--ink-3)">빠른 쪽 — 사람이 보는 순간</text>
+
+          <!-- 캐시에서 내려오는 화살표 -->
+          <path d="M742 142 L742 176 L512 176 L512 246" fill="none" stroke="var(--live)" stroke-width="2.2" marker-end="url(#a2-live)"/>
+          <text x="600" y="169" font-size="10.5" fill="var(--live)">CODEF를 다시 부르지 않음</text>
+
+          <!-- 아이폰 -->
+          <rect x="28" y="246" width="150" height="88" rx="8" fill="var(--panel)" stroke="var(--rule-firm)"/>
+          <text x="103" y="274" text-anchor="middle" font-size="13" font-weight="600" fill="var(--ink)">아이폰 Safari</text>
+          <text x="103" y="292" text-anchor="middle" font-size="11" fill="var(--ink-3)">홈 화면에 추가</text>
+          <text x="103" y="312" text-anchor="middle" font-size="11" fill="var(--ink-3)">토큰은 localStorage</text>
+
+          <line x1="178" y1="290" x2="424" y2="290" stroke="var(--live)" stroke-width="2.2" marker-end="url(#a2-live)"/>
+          <text x="301" y="282" text-anchor="middle" font-size="10.5" fill="var(--live)">GET · Bearer 토큰</text>
+          <text x="301" y="305" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--live)">0.47초</text>
+
+          <!-- 웹훅 -->
+          <rect x="424" y="246" width="176" height="88" rx="8" fill="var(--panel)" stroke="var(--live)" stroke-width="1.6"/>
+          <text x="512" y="272" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--ink)">웹훅</text>
+          <text x="512" y="290" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--ink-2)">/expense-summary</text>
+          <text x="512" y="312" text-anchor="middle" font-size="11" fill="var(--ink-3)">토큰 없으면 401</text>
+
+          <!-- 페이지 서빙 -->
+          <rect x="648" y="246" width="172" height="88" rx="8" fill="var(--panel)" stroke="var(--rule-firm)"/>
+          <text x="734" y="272" text-anchor="middle" font-size="12.5" font-weight="600" fill="var(--ink)">페이지 서빙</text>
+          <text x="734" y="290" text-anchor="middle" font-family="var(--mono)" font-size="10.5" fill="var(--ink-2)">/expense-page</text>
+          <text x="734" y="312" text-anchor="middle" font-size="11" fill="var(--ink-3)">별도 워크플로우</text>
+
+          <path d="M648 268 L192 268" fill="none" stroke="currentColor" stroke-width="1.4" opacity=".45" marker-end="url(#a2)"/>
+          <text x="420" y="261" text-anchor="middle" font-size="10.5" fill="var(--ink-3)">HTML 내려줌 — API와 같은 오리진이라 CORS 없음</text>
+
+          <text x="28" y="384" font-size="11.5" fill="var(--ink-3)">두 워크플로우를 나눈 이유: 페이지를 고치다 깨져도 데이터 API는 계속 돕니다.</text>
+          <text x="28" y="406" font-size="11.5" fill="var(--ink-3)">Cloudflare Worker 구현(테스트 35개)도 있지만 미배포 — 같은 입력에 같은 숫자를 내는 것까지 확인했습니다.</text>
+        </svg>
+        <figcaption>
+          캐시가 이 그림의 전부입니다. 캐시를 빼면 아래쪽 화살표가 CODEF까지 이어지고,
+          응답이 0.47초에서 10~30초가 됩니다 — 위젯 실행 예산으로는 감당이 안 되는 시간입니다.
+        </figcaption>
+      </figure>
+    </div>
+
+    <dl class="urls" style="margin-top:22px">
+      <div>
+        <dt>대시보드 (아이폰에서 열림)</dt>
+        <dd>https://n8n-production-66d8.up.railway.app/webhook/expense-page</dd>
+      </div>
+      <div>
+        <dt>요약 API</dt>
+        <dd>https://n8n-production-66d8.up.railway.app/webhook/expense-summary</dd>
+      </div>
+    </dl>
+  </section>
+
+  <section>
+    <h2>3. 네 번의 세션</h2>
+    <p class="sec-note">계정과 세션이 바뀌며 이어졌고, <code>HANDOFF.md</code>가 유일한 연결고리였습니다.</p>
+
+    <ol class="tl">
+      <li>
+        <div class="tl-n"><b>01</b>설계</div>
+        <div class="tl-body">
+          <p>경로 조사와 <strong>전체 코드 작성</strong>. CODEF SDK 소스를 직접 뜯어 통신 규약을 확인했습니다
+            — 공식 문서가 JS 렌더링이라 읽히지 않았기 때문입니다.</p>
+          <p>커넥티드아이디 발급 때만 RSA가 필요하다는 걸 발견해 <strong>서버에서 crypto 의존성을 걷어냈고</strong>,
+            그 덕에 무료 Cloudflare Workers가 후보가 됐습니다.</p>
+          <ul class="tags"><li>worker/src</li><li>ios/ Swift</li><li>preflight.html</li><li>테스트 33</li></ul>
+        </div>
+      </li>
+      <li>
+        <div class="tl-n"><b>02</b>검증</div>
+        <div class="tl-body">
+          <p>샌드박스로 실제 호출에 성공. 응답 필드명이 추정과 <strong>모두 일치</strong>함을 확인했습니다.</p>
+          <p>동시에 진짜 버그 하나를 잡았습니다 — 결과가 1건이면 CODEF가 배열이 아니라
+            객체 하나만 주는데, 코드가 이를 “0건”으로 읽고 있었습니다.</p>
+          <ul class="tags"><li>toRows 폴백</li><li>테스트 34</li></ul>
+        </div>
+      </li>
+      <li>
+        <div class="tl-n"><b>03</b>정정</div>
+        <div class="tl-body">
+          <p>기관코드 표를 확보하고(브라우저로 열어야 읽힘) 공식 문서와 대조해 <strong>버그 네 건</strong>을 고쳤습니다.
+            아래 표가 그 내용입니다.</p>
+          <p>가장 큰 발견은 <strong>승인 거절된 건이 지출로 계산되고 있었던 것</strong>입니다.</p>
+          <ul class="tags"><li>0302 · 0301 · 0004</li><li>테스트 35</li></ul>
+        </div>
+      </li>
+      <li>
+        <div class="tl-n"><b>04</b>배포</div>
+        <div class="tl-body">
+          <p><strong>실데이터 연동 성공</strong> — 원본 67건에서 취소·거절 2건이 걸러져 65건, 1,660,993원.
+            3번에서 고친 로직이 실제로 동작했다는 뜻입니다.</p>
+          <p>n8n에 배포하고, 대시보드 페이지까지 같은 서버가 서빙하게 만들었습니다.</p>
+          <ul class="tags"><li>워크플로우 2개</li><li>Active</li><li>매시간 갱신</li></ul>
+        </div>
+      </li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>4. 잡은 것들</h2>
+    <p class="sec-note">
+      대부분 <strong>조용한 오류</strong>였습니다 — 터지지 않고 그냥 틀린 숫자를 보여주는 종류라,
+      실데이터를 보기 전에 잡은 게 다행이었습니다.
+    </p>
+
+    <div class="tbl-shell">
+      <table>
+        <thead>
+          <tr><th>증상</th><th>실제 원인</th><th>결과</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><span class="sym stop">틀린 총액</span></td>
+            <td><code>resCancelYN</code>이 Y/N이 아니라 <code>0</code>정상 / <code>1</code>취소 / <code>2</code>부분취소 / <code>3</code>거절 코드값</td>
+            <td>승인 <strong>거절</strong> 건이 지출로 합산되고 있었음. 부분취소도 원금 전액을 계상</td>
+          </tr>
+          <tr>
+            <td><span class="sym stop">카드 누락</span></td>
+            <td><code>inquiryType</code>에 “카드별 조회”를 보내면서 <code>cardNo</code>는 비워둠</td>
+            <td>한 로그인에 카드가 여러 장이면 한 장만 조회됨 (국민+쿠팡와우)</td>
+          </tr>
+          <tr>
+            <td><span class="sym stop">0건으로 보고</span></td>
+            <td>결과 1건일 때 배열이 아닌 객체로 오는 응답을 못 읽음</td>
+            <td>공식 문서에 명시된 규격 — 폴백 추가</td>
+          </tr>
+          <tr>
+            <td><span class="sym stop">조회 자체 불가</span></td>
+            <td>현대카드는 2025-10-30부터 아이디로그인에 카드번호+카드비번 필수</td>
+            <td>해당 파라미터가 코드에 아예 없었음 (<code>CF-12401</code>)</td>
+          </tr>
+          <tr>
+            <td><span class="sym warn">스크립트 즉사</span></td>
+            <td>윈도우에서 <code>URL.pathname</code>이 <code>/C:/…</code>를 반환</td>
+            <td>맥에서만 검증된 코드. 셋업 3종 전부 <code>.env</code>를 못 찾음</td>
+          </tr>
+          <tr>
+            <td><span class="sym warn">TLS 거부</span></td>
+            <td>회사망이 HTTPS를 복호화 검사 — 루트 CA가 <code>CN=Daewoong</code></td>
+            <td>Node는 윈도우 인증서 저장소를 안 봄 → <code>--use-system-ca</code></td>
+          </tr>
+          <tr>
+            <td><span class="sym warn">n8n 노드 실패</span></td>
+            <td>HTTP Request 노드가 응답 직렬화 중 <code>TLSSocket</code> 순환 참조</td>
+            <td>Code 노드로 교체해 <code>helpers.httpRequest</code>로 직접 호출</td>
+          </tr>
+          <tr>
+            <td><span class="sym warn">아이폰에서 축소</span></td>
+            <td><code>preflight.html</code>이 Artifact 본문 조각이라 <code>viewport</code>·<code>doctype</code>이 없음</td>
+            <td>서빙 시 껍데기를 씌우도록 처리</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="callout">
+      <h3>게시 직전에 멈춘 것</h3>
+      <p>
+        대시보드를 Artifact로 올리려다 확인했습니다 — Artifact는 CSP로 외부 호스트 <code>fetch</code>를
+        차단합니다(Google Fonts만 예외). 그대로 게시했다면 데모 화면만 나오는 껍데기가 됐을 겁니다.
+        그래서 n8n이 페이지까지 서빙하는 구조로 바꿨고, 결과적으로 API와 같은 오리진이 되어 CORS 문제도 함께 사라졌습니다.
+      </p>
+    </div>
+  </section>
+
+  <section>
+    <h2>5. 남은 것</h2>
+    <div class="tbl-shell">
+      <table>
+        <thead><tr><th>항목</th><th>상태</th></tr></thead>
+        <tbody>
+          <tr><td>현대카드 <code>0302</code></td><td><span class="sym live">연동 완료</span> — 매시간 갱신 중</td></tr>
+          <tr><td>KB국민카드 <code>0301</code> · 국민은행 <code>0004</code></td><td>미연동. <strong>둘 다 카드비밀번호는 불필요</strong></td></tr>
+          <tr><td>iOS 네이티브 위젯</td><td>Swift 코드는 있으나 <strong>컴파일 미검증</strong> — 맥 + Xcode 필요</td></tr>
+          <tr><td>카테고리 분류</td><td>의도적으로 방치 — <code>기타</code> 28건. 총액만 보면 된다는 판단</td></tr>
+          <tr><td>Cloudflare Worker</td><td>코드·테스트 완비, 미배포. n8n과 출력 일치 확인됨</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>
+    <code>C:\Users\User\Desktop\my-project\ios_widget\expense-widget\</code> · 2026-08-26 기준 ·
+    상세 기록은 같은 폴더의 <code>HANDOFF.md</code>, 작업 규칙은 <code>CLAUDE.md</code>
+  </footer>
+
+</div>
+
+</body>
+</html>

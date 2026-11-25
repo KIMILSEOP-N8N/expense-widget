@@ -1,0 +1,1159 @@
+<title>지출 위젯 개발기</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap">
+<style>
+:root {
+  --ground: #F4F6F8;
+  --sheet: #FFFFFF;
+  --ink: #111418;
+  --ink-2: #444D59;
+  --ink-3: #87909C;
+  --rule: #DDE2E8;
+  --rule-2: #C7CED7;
+  --accent: #1C5CAB;
+  --accent-soft: #E4EEFB;
+  --good: #1F9D55;
+  --warn: #B86E00;
+  --bad: #CC3B3B;
+  --ramp-lo: #CDE2FB;
+  --ramp-hi: #1C5CAB;
+  --code-bg: #F0F3F7;
+  --sans: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", "SFMono-Regular", Menlo, Consolas, "IBM Plex Sans KR", monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ground: #0C0E11; --sheet: #15181D; --ink: #ECEFF3; --ink-2: #B3BBC6; --ink-3: #737C88;
+    --rule: #262B33; --rule-2: #353B45; --accent: #9EC5F4; --accent-soft: #172638;
+    --good: #43C986; --warn: #F0A63A; --bad: #FF6F6F; --ramp-lo: #184F95; --ramp-hi: #9EC5F4; --code-bg: #1B1F25;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #0C0E11; --sheet: #15181D; --ink: #ECEFF3; --ink-2: #B3BBC6; --ink-3: #737C88;
+  --rule: #262B33; --rule-2: #353B45; --accent: #9EC5F4; --accent-soft: #172638;
+  --good: #43C986; --warn: #F0A63A; --bad: #FF6F6F; --ramp-lo: #184F95; --ramp-hi: #9EC5F4; --code-bg: #1B1F25;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; background: var(--ground); color: var(--ink); font-family: var(--sans); font-size: 14px; }
+.mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+b, strong { font-weight: 600; }
+
+/* ── 무대: 1280×720 한 장을 화면에 맞춰 축소·확대 ── */
+.stage { position: fixed; inset: 0; display: grid; place-items: center; overflow: hidden; }
+.deck { width: 1280px; height: 720px; position: relative; transform-origin: center center; }
+.slide {
+  position: absolute; inset: 0; background: var(--sheet); border-radius: 18px;
+  box-shadow: 0 1px 0 var(--rule), 0 18px 50px rgba(15, 23, 35, .08);
+  padding: 44px 64px 40px; display: none; flex-direction: column; gap: 22px; overflow: hidden;
+}
+.slide.active { display: flex; }
+.meta {
+  display: flex; justify-content: space-between; align-items: baseline; gap: 16px;
+  font-family: var(--mono); font-size: 12.5px; letter-spacing: .04em; color: var(--ink-3);
+  border-bottom: 1px dashed var(--rule-2); padding-bottom: 12px;
+}
+.meta .act { color: var(--accent); font-weight: 600; }
+.meta > span:first-child { white-space: nowrap; }
+.meta > span:last-child { text-align: right; }
+h1, h2, h3 { margin: 0; text-wrap: balance; letter-spacing: -.02em; }
+h2 { font-size: 38px; line-height: 1.22; font-weight: 700; }
+h3 { font-size: 19px; font-weight: 600; line-height: 1.35; }
+.lede { font-size: 19px; line-height: 1.6; color: var(--ink-2); max-width: 62ch; margin: 0; }
+p { margin: 0; line-height: 1.65; }
+.body { flex: 1; min-height: 0; display: grid; gap: 26px; align-content: start; }
+.cols-2 { grid-template-columns: 1fr 1fr; }
+.cols-3 { grid-template-columns: repeat(3, 1fr); }
+.cols-12 { grid-template-columns: 1.1fr .9fr; }
+.cols-21 { grid-template-columns: .85fr 1.15fr; }
+.small { font-size: 13.5px; color: var(--ink-2); line-height: 1.6; }
+.foot { font-family: var(--mono); font-size: 12px; color: var(--ink-3); }
+ul.list { margin: 0; padding: 0; list-style: none; display: grid; gap: 11px; }
+ul.list li { position: relative; padding-left: 20px; font-size: 16.5px; line-height: 1.55; color: var(--ink-2); }
+ul.list li::before { content: ""; position: absolute; left: 2px; top: .7em; width: 7px; height: 1.5px; background: var(--ink-3); }
+ul.list li b { color: var(--ink); }
+.tag {
+  display: inline-block; font-family: var(--mono); font-size: 11.5px; line-height: 1; padding: 5px 8px;
+  border-radius: 999px; border: 1px solid var(--rule-2); color: var(--ink-2); background: var(--ground); white-space: nowrap;
+}
+.tag.accent { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-soft); }
+.tag.good { color: var(--good); border-color: color-mix(in srgb, var(--good) 40%, transparent); background: color-mix(in srgb, var(--good) 10%, transparent); }
+.tag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 40%, transparent); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.tag.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); background: color-mix(in srgb, var(--bad) 8%, transparent); }
+code, .code { font-family: var(--mono); font-size: .92em; background: var(--code-bg); padding: 1px 6px; border-radius: 5px; }
+pre.code {
+  margin: 0; padding: 16px 18px; border-radius: 12px; font-size: 13px; line-height: 1.6; white-space: pre; overflow-x: auto;
+  border: 1px solid var(--rule); color: var(--ink);
+}
+pre.code .c { color: var(--ink-3); }
+pre.code .k { color: var(--accent); }
+
+/* 표 */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14.5px; }
+th { text-align: left; font-weight: 500; font-family: var(--mono); font-size: 11.5px; letter-spacing: .06em; color: var(--ink-3); text-transform: uppercase; padding: 0 12px 9px 0; border-bottom: 1px solid var(--rule-2); }
+td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--rule); vertical-align: top; line-height: 1.5; color: var(--ink-2); }
+td b { color: var(--ink); }
+td.r, th.r { text-align: right; }
+tr:last-child td { border-bottom: 0; }
+
+/* 영수증 느낌의 숫자 */
+.figure { font-family: var(--mono); font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: -.035em; line-height: 1; }
+.figure .u { font-family: var(--sans); font-size: .42em; font-weight: 600; letter-spacing: 0; color: var(--ink-3); margin-left: 6px; }
+.stat { display: grid; gap: 6px; padding: 16px 0; border-top: 1px solid var(--rule); }
+.stat .k { font-family: var(--mono); font-size: 11.5px; letter-spacing: .06em; color: var(--ink-3); text-transform: uppercase; }
+.stat .v { font-family: var(--mono); font-size: 30px; font-weight: 600; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.stat .d { font-size: 13px; color: var(--ink-2); }
+
+/* 도식 상자 */
+.flow { display: grid; gap: 10px; }
+.box { border: 1px solid var(--rule-2); border-radius: 12px; padding: 12px 14px; background: var(--sheet); }
+.box .t { font-weight: 600; font-size: 14.5px; }
+.box .s { font-size: 12.5px; color: var(--ink-3); font-family: var(--mono); margin-top: 3px; }
+.box.hot { border-color: var(--accent); background: var(--accent-soft); }
+.box.dim { border-style: dashed; color: var(--ink-3); }
+.arrow { font-family: var(--mono); color: var(--ink-3); font-size: 13px; text-align: center; }
+.lane { display: grid; grid-template-columns: repeat(var(--n, 4), 1fr); gap: 10px; align-items: stretch; position: relative; }
+.lane .box { position: relative; }
+.lane .box:not(:last-child)::after {
+  content: "→"; position: absolute; right: -11px; top: 50%; transform: translate(50%, -50%);
+  font-family: var(--mono); color: var(--ink-3); font-size: 14px; background: var(--sheet); line-height: 1;
+}
+.lane-label { font-family: var(--mono); font-size: 12px; letter-spacing: .05em; color: var(--ink-3); margin-bottom: 6px; }
+
+/* 타임라인 */
+.tl { display: grid; gap: 0; }
+.tl-row { display: grid; grid-template-columns: 118px 18px 1fr; gap: 14px; align-items: start; padding: 8px 0; }
+.tl-date { font-family: var(--mono); font-size: 13px; color: var(--ink-3); text-align: right; padding-top: 2px; }
+.tl-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--sheet); border: 2px solid var(--ink-3); margin: 5px auto 0; }
+.tl-row.turn .tl-dot { background: var(--accent); border-color: var(--accent); }
+.tl-row.turn .tl-date { color: var(--accent); font-weight: 600; }
+.tl-text { font-size: 15px; line-height: 1.5; color: var(--ink-2); }
+.tl-text b { color: var(--ink); }
+
+/* 앱 화면 재현 */
+.phone {
+  width: 300px; border-radius: 34px; border: 1px solid var(--rule-2); background: var(--ground); padding: 16px 12px 14px;
+  display: grid; gap: 10px; align-self: start; justify-self: center;
+}
+.phone .nav { display: flex; justify-content: space-between; align-items: center; padding: 0 4px; }
+.phone .nav b { font-size: 22px; letter-spacing: -.02em; }
+.phone .nav span { font-family: var(--mono); color: var(--ink-2); font-size: 14px; letter-spacing: 6px; }
+.card { background: var(--sheet); border: 1px solid var(--rule); border-radius: 16px; padding: 12px; display: grid; gap: 9px; }
+.card .ptag { justify-self: start; }
+.card .bignum { font-family: var(--mono); font-size: 27px; font-weight: 600; letter-spacing: -.04em; }
+.card .bignum small { font-family: var(--sans); font-size: 12px; color: var(--ink-3); font-weight: 600; letter-spacing: 0; margin-left: 3px; }
+.card .stats { display: grid; grid-template-columns: repeat(3, 1fr); text-align: center; }
+.card .stats div { display: grid; gap: 2px; }
+.card .stats span { font-size: 9.5px; color: var(--ink-3); }
+.card .stats b { font-family: var(--mono); font-size: 12px; }
+.card .bar { height: 6px; border-radius: 3px; background: var(--rule); overflow: hidden; }
+.card .bar i { display: block; height: 100%; background: var(--ink); border-radius: 3px; }
+.card .row { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--ink-2); font-family: var(--mono); }
+.card .btn { justify-self: end; font-size: 10.5px; border: 1px solid var(--rule-2); border-radius: 999px; padding: 4px 9px; font-weight: 600; }
+.stagebox { background: var(--ground); border: 1px solid var(--rule); border-radius: 12px; padding: 8px; }
+
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart text { font-family: var(--mono); font-size: 11px; fill: var(--ink-3); }
+.chart .lbl-strong { fill: var(--ink); font-weight: 600; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-family: var(--mono); font-size: 12px; color: var(--ink-2); }
+.legend i { display: inline-block; width: 16px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; background: var(--ink); }
+.legend i.l2 { background: var(--ink-3); opacity: .6; }
+.legend i.l3 { background: none; border-top: 1.5px dashed var(--ink-3); height: 0; }
+
+.cal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 5px; }
+.cal .wd { font-family: var(--mono); font-size: 11px; color: var(--ink-3); text-align: center; }
+.cal .d { aspect-ratio: 1; border-radius: 8px; display: grid; place-content: center; text-align: center; font-family: var(--mono); max-width: 100%; }
+.cal .d b { font-size: 12px; font-weight: 600; }
+.cal .d span { font-size: 9px; opacity: .85; }
+.cal .d.today { outline: 2px solid var(--accent); outline-offset: -2px; }
+.cal .d.empty { background: transparent; }
+
+.quote { font-size: 30px; line-height: 1.4; font-weight: 600; letter-spacing: -.02em; max-width: 26ch; text-wrap: balance; }
+.quote .q { color: var(--accent); }
+.big-title { font-size: 76px; line-height: 1.02; font-weight: 700; letter-spacing: -.045em; }
+.hl { color: var(--accent); }
+.hr { height: 1px; background: var(--rule); }
+.note { border-left: 3px solid var(--accent); padding: 4px 0 4px 14px; font-size: 15px; line-height: 1.6; color: var(--ink-2); }
+.note.warn { border-color: var(--warn); }
+
+/* 조작 막대 */
+.controls {
+  position: fixed; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; background: var(--sheet); border: 1px solid var(--rule-2);
+  border-radius: 999px; padding: 6px 8px; box-shadow: 0 8px 24px rgba(15, 23, 35, .12); z-index: 5;
+}
+.controls button {
+  font: 600 13px var(--sans); color: var(--ink); background: var(--ground); border: 1px solid var(--rule); border-radius: 999px;
+  height: 32px; min-width: 32px; padding: 0 12px; cursor: pointer;
+}
+.controls button:hover { border-color: var(--rule-2); }
+.controls button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.controls .count { font-family: var(--mono); font-size: 12.5px; color: var(--ink-2); min-width: 64px; text-align: center; }
+.progress { position: fixed; left: 0; top: env(safe-area-inset-top, 0px); height: 3px; background: var(--accent); transition: width .25s ease; z-index: 6; }
+
+/* ── 좁은 화면: 슬라이드를 세로로 이어 읽기 ── */
+@media (max-width: 820px) {
+  .stage { position: static; display: block; overflow: visible; padding-block: 16px 40px; padding-inline: 16px; }
+  .deck { width: auto; height: auto; transform: none !important; display: grid; gap: 16px; }
+  .slide { position: relative; inset: auto; display: flex; padding: 22px 18px 24px; border-radius: 14px; gap: 16px; }
+  .controls, .progress { display: none; }
+  h2 { font-size: 25px; }
+  .big-title { font-size: 44px; }
+  .quote { font-size: 22px; }
+  .lede { font-size: 16px; }
+  .cols-2, .cols-3, .cols-12, .cols-21 { grid-template-columns: 1fr; }
+  .lane { grid-template-columns: 1fr; }
+  .lane .box:not(:last-child)::after { content: "↓"; right: 50%; top: auto; bottom: -11px; transform: translate(50%, 50%); }
+  ul.list li { font-size: 15px; }
+  .stat .v { font-size: 24px; }
+  .phone { width: 100%; max-width: 320px; }
+  .tl-row { grid-template-columns: 78px 14px 1fr; gap: 10px; }
+  .meta { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .meta > span:last-child { text-align: left; }
+}
+@media (prefers-reduced-motion: reduce) { .progress { transition: none; } }
+</style>
+
+<div class="progress" id="progress"></div>
+<div class="stage" id="stage">
+<div class="deck" id="deck">
+
+<!-- 1 -->
+<section class="slide" id="s1">
+  <div class="meta"><span class="act">지출 위젯 개발기</span><span>2026.08 – 2026.09 · Claude Code와 15개 세션</span></div>
+  <div class="body cols-12" style="align-content:center">
+    <div style="display:grid;gap:22px">
+      <div class="big-title">카드값을<br>홈 화면에서<br><span class="hl">보고 싶었다</span></div>
+      <p class="lede">개인 지출을 아이폰 위젯 숫자 하나로 확인하는 도구를, 금융 데이터 경로 조사부터 iOS 앱·n8n 백엔드까지 직접 만든 한 달의 기록.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <span class="tag">SwiftUI · WidgetKit</span><span class="tag">n8n on Railway</span><span class="tag">Node 로직 · 테스트 90개</span><span class="tag accent">Claude Code</span>
+      </div>
+    </div>
+    <div class="phone" id="heroPhone"></div>
+  </div>
+  <div class="foot">발표자 김일섭 · 이 자료의 금액은 실제 데이터, 다른 사람 이름은 가림</div>
+</section>
+
+<!-- 2 -->
+<section class="slide" id="s2">
+  <div class="meta"><span class="act">개요</span><span>2026-09-27 기준 숫자</span></div>
+  <h2>지금 돌아가는 것</h2>
+  <div class="body cols-3" style="gap:10px 36px">
+    <div class="stat"><span class="k">이번 달 지출 (9/1–27)</span><span class="v" id="stTotal">–</span><span class="d">돌려받은 돈 125,000원 반영 후</span></div>
+    <div class="stat"><span class="k">원장 보관</span><span class="v">1,862건</span><span class="d">뱅크샐러드 13개월치 + 결제 문자</span></div>
+    <div class="stat"><span class="k">월별 지출</span><span class="v">12개월</span><span class="d">2025-10부터, 지난달 비교선</span></div>
+    <div class="stat"><span class="k">n8n 워크플로우</span><span class="v">45 노드</span><span class="d">웹훅 6개 · Code 노드 8개(자동 생성)</span></div>
+    <div class="stat"><span class="k">계산 로직</span><span class="v">1,131줄</span><span class="d">worker/src 7개 모듈 · 테스트 90개</span></div>
+    <div class="stat"><span class="k">iOS 앱 · 위젯</span><span class="v">3,576줄</span><span class="d">Swift 파일 19개 · 커밋 6개</span></div>
+  </div>
+  <div class="foot">요약 API 응답 0.7초(요청마다 원장에서 다시 계산) · 뱅크샐러드 불러오기 1.9초</div>
+</section>
+
+<!-- 3 -->
+<section class="slide" id="s3">
+  <div class="meta"><span class="act">개요</span><span>이 발표의 순서</span></div>
+  <h2>네 막으로 나눠 이야기합니다</h2>
+  <div class="body cols-2" style="gap:18px 40px">
+    <div class="box"><div class="t">1막 · CODEF 시절 <span class="tag" style="margin-left:6px">8월</span></div><p class="small" style="margin-top:6px">개인이 금융 데이터를 가져오는 길 찾기, 스크래핑 API로 첫 라이브, 조용한 버그들.</p></div>
+    <div class="box hot"><div class="t">전환 · 월 80만원 <span class="tag accent" style="margin-left:6px">9/24</span></div><p class="small" style="margin-top:6px">정식 서비스 비용 때문에 데이터 경로를 하루 만에 통째로 교체.</p></div>
+    <div class="box"><div class="t">2막 · 뱅크샐러드 + 결제 문자 <span class="tag" style="margin-left:6px">9/24–</span></div><p class="small" style="margin-top:6px">두 층 구조, 암호 zip·엑셀 파싱, 문자 파서와 AI 보완, 병합 규칙.</p></div>
+    <div class="box"><div class="t">3막 · 앱 기능 <span class="tag" style="margin-left:6px">9/13–9/27</span></div><p class="small" style="margin-top:6px">캘린더·고정비·예산·받은 돈·월별 지출, 이달 예상 계산.</p></div>
+    <div class="box" style="grid-column:1 / -1"><div class="t">4막 · 일하는 방식과 배운 것</div><p class="small" style="margin-top:6px">여러 컴퓨터·세션을 문서로 잇기, 목업 먼저, 로직 정본 하나, 라이브 운영 안전 규칙.</p></div>
+  </div>
+</section>
+
+<!-- 4 -->
+<section class="slide" id="s4">
+  <div class="meta"><span class="act">시작</span><span>요구사항</span></div>
+  <div class="body cols-21" style="align-content:center">
+    <div class="quote"><span class="q">“</span>내 카드값을 아이폰 홈 화면에서 보고 싶다<span class="q">”</span></div>
+    <div class="table-wrap"><table>
+      <tr><th>항목</th><th>정한 것</th></tr>
+      <tr><td>형태</td><td><b>아이폰 앱 + 홈 화면 위젯</b>. 위젯은 투명 배경에 숫자만</td></tr>
+      <tr><td>숫자</td><td>이번 달 1일부터 지금까지. 위젯은 월세·관리비를 뺀 값</td></tr>
+      <tr><td>사용자</td><td>나 혼자 — 로그인 없음, API 토큰이 곧 비밀번호</td></tr>
+      <tr><td>개발 경험</td><td>“개발 처음” — 단계마다 스크립트가 대신, 안내는 클릭 단위</td></tr>
+      <tr><td>비용</td><td>돈이 드는 선택은 미리 말하기(문자 알림 월정액, AI 호출)</td></tr>
+    </table></div>
+  </div>
+</section>
+
+<!-- 5 -->
+<section class="slide" id="s5">
+  <div class="meta"><span class="act">1막 · CODEF 시절</span><span>가장 오래 걸린 건 코딩이 아니라 경로 선택</span></div>
+  <h2>개인이 자기 카드 내역을 프로그램으로 가져오는 길</h2>
+  <div class="body">
+    <div class="table-wrap"><table>
+      <tr><th>경로</th><th>막힌 지점</th><th>결론</th></tr>
+      <tr><td><b>오픈뱅킹 · 마이데이터</b></td><td>이용기관 등록이 법인·인가사업자 전용</td><td><span class="tag bad">개인 불가</span></td></tr>
+      <tr><td><b>네이버페이 · 토스 앱</b></td><td>조회는 되지만 데이터를 앱 밖으로 못 꺼냄</td><td><span class="tag bad">API 없음</span></td></tr>
+      <tr><td><b>결제 문자 파싱</b></td><td>자격증명은 필요 없지만 1일부터 소급 불가, 놓치면 복구 불가</td><td><span class="tag warn">이때는 거절</span></td></tr>
+      <tr><td><b>CODEF 스크래핑</b></td><td>개인 가입 가능. 대가는 카드사 로그인 위탁(ID·PW, 카드번호·카드비번)</td><td><span class="tag accent">채택</span></td></tr>
+    </table></div>
+    <div class="note">중간에 두 번 되돌아옴 — “카드 비밀번호까진 주기 싫다”로 문자 파싱을 재검토했다가 소급 불가 문제로 복귀, “네이버 현대카드니 네이버에서 되지 않나”는 발급사가 현대카드라 같은 벽.</div>
+  </div>
+</section>
+
+<!-- 6 -->
+<section class="slide" id="s6">
+  <div class="meta"><span class="act">1막 · CODEF 시절</span><span>설계의 핵심</span></div>
+  <h2>느린 일과 빠른 일을 떼어놓기</h2>
+  <div class="body" style="gap:22px">
+    <div>
+      <div class="lane-label">느린 쪽 · 정해진 시각에 서버가 · 사람은 안 기다림</div>
+      <div class="lane" style="--n:4">
+        <div class="box"><div class="t">카드사·은행 3곳</div><div class="s">현대 0302 · KB 0301 · 국민은행 0004</div></div>
+        <div class="box"><div class="t">CODEF</div><div class="s">홈페이지 로그인·스크래핑 10–30초</div></div>
+        <div class="box"><div class="t">n8n 스케줄</div><div class="s">취소·거절 제외 → 집계</div></div>
+        <div class="box hot"><div class="t">요약 캐시</div><div class="s">$getWorkflowStaticData</div></div>
+      </div>
+    </div>
+    <div>
+      <div class="lane-label">빠른 쪽 · 사람이 보는 순간 · CODEF를 다시 부르지 않음</div>
+      <div class="lane" style="--n:3">
+        <div class="box"><div class="t">아이폰 위젯·앱</div><div class="s">Bearer 토큰</div></div>
+        <div class="box"><div class="t">GET /webhook/expense-summary</div><div class="s">토큰 없으면 401</div></div>
+        <div class="box hot"><div class="t">완성된 JSON</div><div class="s">0.47초</div></div>
+      </div>
+    </div>
+    <ul class="list">
+      <li><b>위젯은 실행 시간이 짧다</b> — 30초 걸리는 스크래핑을 직접 기다리면 빈 화면이 된다.</li>
+      <li><b>부수 효과</b> — 카드사 로그인 정보가 폰에 남지 않는다. 비밀번호는 최초 등록 때 RSA로 암호화해 한 번만 보내고, 이후엔 connectedId라는 증표만 쓴다.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 7 -->
+<section class="slide" id="s7">
+  <div class="meta"><span class="act">1막 · CODEF 시절</span><span>실데이터를 보기 전에 잡은 것들</span></div>
+  <h2>터지지 않고 틀린 숫자를 보여주는 버그</h2>
+  <div class="body">
+    <div class="table-wrap"><table>
+      <tr><th>증상</th><th>실제 원인</th><th>결과</th></tr>
+      <tr><td><b>틀린 총액</b></td><td><code>resCancelYN</code>이 Y/N이 아니라 0정상·1취소·2부분취소·<b>3거절</b> 코드값</td><td>승인 거절 건이 지출로 합산, 부분취소도 원금 전액</td></tr>
+      <tr><td><b>카드 누락</b></td><td>“카드별 조회”를 보내면서 카드번호는 비워 둠</td><td>한 로그인에 카드 여러 장(국민 + 쿠팡와우)이면 한 장만</td></tr>
+      <tr><td><b>0건 보고</b></td><td>결과가 1건이면 배열이 아니라 객체 하나로 옴</td><td>1건짜리 달을 “0건”으로 읽음 — 폴백 추가</td></tr>
+      <tr><td><b>조회 불가</b></td><td>현대카드는 2025-10-30부터 카드번호 + 카드비번 필수</td><td>파라미터가 코드에 아예 없었음(CF-12401)</td></tr>
+      <tr><td><b>스크립트 즉사</b></td><td>Windows에서 <code>URL.pathname</code>이 <code>/C:/…</code></td><td>셋업 스크립트 3개가 .env를 못 찾음</td></tr>
+      <tr><td><b>TLS 거부</b></td><td>회사망이 HTTPS를 검사(자체 루트 CA)</td><td><code>node --use-system-ca</code>. 검증 끄기는 금지</td></tr>
+    </table></div>
+    <div class="foot">첫 라이브: 원본 67건 → 취소·거절 2건 제외 65건 · 1,660,993원 (2026-08-26, 현대카드 한 장)</div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section class="slide" id="s8">
+  <div class="meta"><span class="act">흐름</span><span>계정·컴퓨터·세션이 바뀌며 이어진 한 달</span></div>
+  <h2>타임라인</h2>
+  <div class="body cols-2" style="gap:0 40px">
+    <div class="tl">
+      <div class="tl-row"><div class="tl-date">8월 말</div><div class="tl-dot"></div><div class="tl-text"><b>Windows PC에서 시작</b> — 경로 조사, CODEF SDK 소스를 직접 읽어 통신 규약 확인, 샌드박스 검증</div></div>
+      <div class="tl-row"><div class="tl-date">8/26</div><div class="tl-dot"></div><div class="tl-text"><b>n8n에 첫 배포</b> — 현대카드 한 장, 대시보드 페이지까지 n8n이 서빙</div></div>
+      <div class="tl-row"><div class="tl-date">8/27–28</div><div class="tl-dot"></div><div class="tl-text"><b>3곳 연동 · 위젯 스타일 확정</b>(투명·숫자만) · 맥에서 Xcode 프로젝트</div></div>
+      <div class="tl-row"><div class="tl-date">9/2</div><div class="tl-dot"></div><div class="tl-text"><b>“연동 안 되는 것 같다” 진단</b> — 버그 아님, cron이 3시간 간격이었음</div></div>
+      <div class="tl-row"><div class="tl-date">9/13</div><div class="tl-dot"></div><div class="tl-text"><b>맥에서 실제 컴파일 시작</b> · 캘린더 · 고정비 화면</div></div>
+    </div>
+    <div class="tl">
+      <div class="tl-row"><div class="tl-date">9/15</div><div class="tl-dot"></div><div class="tl-text"><b>전각 문자 버그</b> — <code>ＳＫ텔레콤</code> 고정비가 조용히 매칭 실패</div></div>
+      <div class="tl-row turn"><div class="tl-date">9/24</div><div class="tl-dot"></div><div class="tl-text"><b>CODEF 중단 → 뱅크샐러드 + 문자</b>, 같은 날 AI 보완·해외결제까지</div></div>
+      <div class="tl-row"><div class="tl-date">9/24</div><div class="tl-dot"></div><div class="tl-text"><b>전체 검토</b> · 첫 정식 커밋 · CODEF 코드 보관</div></div>
+      <div class="tl-row"><div class="tl-date">9/25</div><div class="tl-dot"></div><div class="tl-text"><b>화면 재구성</b> · 749줄 파일을 화면별로 분리 · 앱에서 예산</div></div>
+      <div class="tl-row turn"><div class="tl-date">9/27</div><div class="tl-dot"></div><div class="tl-text"><b>받은 돈 · 고정비 고르기 · 불러오기 버튼 · 월별 지출</b></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- 9 -->
+<section class="slide" id="s9">
+  <div class="meta"><span class="act">흐름</span><span>세션 사이에 기억이 없다</span></div>
+  <h2>여러 컴퓨터, 15개 세션을 문서 세 개로 이었다</h2>
+  <div class="body cols-3" style="gap:18px">
+    <div class="box"><div class="t">HANDOFF.md</div><div class="s">지금 상태의 정본 · 394줄</div><p class="small" style="margin-top:10px">라이브 구성, 비밀값이 <b>어디</b> 있는지(값은 안 씀), 다음 할 일, 운영 절차, 함정 모음. 세션을 마칠 때마다 갱신.</p></div>
+    <div class="box"><div class="t">HISTORY.md</div><div class="s">날짜별 기록 · 최신이 위</div><p class="small" style="margin-top:10px">무엇을 왜 바꿨는지, 사용자가 한 말 그대로(“매달 반복으로 하고, 돌려받은 돈은 따로 빼줘”). 뒤집힌 결정도 남김.</p></div>
+    <div class="box"><div class="t">CLAUDE.md</div><div class="s">코드를 고칠 때의 규칙</div><p class="small" style="margin-top:10px">모듈별 규칙, <b>코드에 박힌 사용자 결정</b>(“버그로 보고 되돌리지 말 것”), 명령어, 안전 규칙.</p></div>
+    <div class="note" style="grid-column:1 / -1">효과가 컸던 한 줄: <b>“9/2 cron 간격은 사용자가 그대로 두기로 함 — 다시 버그로 진단하지 말 것.”</b> 다음 세션이 같은 문제를 또 고치려 드는 걸 막는다. 반대로 “다음 스케줄이 복구한다”처럼 <b>틀린 기록도 남는다</b> — 나중에 발견해 정정했다.</div>
+  </div>
+</section>
+
+<!-- 10 -->
+<section class="slide" id="s10">
+  <div class="meta"><span class="act hl">전환</span><span>2026-09-24</span></div>
+  <div class="body cols-21" style="align-content:center">
+    <div style="display:grid;gap:14px">
+      <div class="figure" style="font-size:96px">80<span class="u">만원/월</span></div>
+      <p class="lede">CODEF 정식 서비스 연장 비용. 개인 도구로는 말이 안 되는 금액이라 그날 중단을 결정했다.</p>
+    </div>
+    <div style="display:grid;gap:18px">
+      <h3>그리고 뒤집힌 결정</h3>
+      <ul class="list">
+        <li>8월의 결론 <b>“문자 파싱은 소급·복구가 안 돼서 거절”</b> → 채택으로 번복.</li>
+        <li>문자의 약점을 <b>뱅크샐러드 엑셀 내보내기</b>(무료, 정확, 수동)가 메운다.</li>
+        <li>목표: 집계 로직·카테고리·iOS 앱은 <b>그대로</b>, 요약 JSON 모양도 그대로 → 앱 수정 없이 데이터 경로만 교체.</li>
+        <li>결과: 그날 밤까지 뱅크샐러드 경로 실측 → 문자 파서 → AI 보완 → 해외결제까지 라이브.</li>
+      </ul>
+      <div class="foot">문자 알림 신청: 현대카드 월 300원 · KB국민카드 월 300원 · 국민은행 월 900원</div>
+    </div>
+  </div>
+</section>
+
+<!-- 11 -->
+<section class="slide" id="s11">
+  <div class="meta"><span class="act">2막 · 뱅크샐러드 + 문자</span><span>왜 두 층인가</span></div>
+  <h2>정확하지만 수동인 층, 실시간이지만 불완전한 층</h2>
+  <div class="body" style="gap:18px">
+    <div>
+      <div class="lane-label">정합성 층 · 사용자가 내보낼 때</div>
+      <div class="lane" style="--n:5">
+        <div class="box"><div class="t">뱅크샐러드 앱</div><div class="s">엑셀 내보내기</div></div>
+        <div class="box"><div class="t">Gmail</div><div class="s">암호 zip 첨부</div></div>
+        <div class="box"><div class="t">앱 「불러오기」</div><div class="s">POST /expense-import</div></div>
+        <div class="box"><div class="t">zip · 엑셀 해석</div><div class="s">가계부 내역 시트</div></div>
+        <div class="box hot"><div class="t">원장 교체</div><div class="s">파일 기간 안만</div></div>
+      </div>
+    </div>
+    <div>
+      <div class="lane-label">실시간 층 · 결제하는 순간</div>
+      <div class="lane" style="--n:5">
+        <div class="box"><div class="t">카드·은행 문자</div><div class="s">[Web발신]</div></div>
+        <div class="box"><div class="t">아이폰 단축어</div><div class="s">메시지 자동화</div></div>
+        <div class="box"><div class="t">POST /expense-sms</div><div class="s">Bearer 토큰</div></div>
+        <div class="box"><div class="t">규칙 파서 → AI</div><div class="s">못 읽은 것만 AI</div></div>
+        <div class="box hot"><div class="t">문자 원장</div><div class="s">중복 없이 추가</div></div>
+      </div>
+    </div>
+    <div class="box" style="display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap">
+      <div><div class="t">병합 → 요약 → 앱·위젯</div><div class="s">내보내기 기간 안은 뱅크샐러드가 정답, 그 뒤와 아직 동기화 안 된 결제만 문자로 메운다</div></div>
+      <span class="tag accent">GET /expense-summary · 요청마다 다시 계산</span>
+    </div>
+  </div>
+</section>
+
+<!-- 12 -->
+<section class="slide" id="s12">
+  <div class="meta"><span class="act">2막 · 뱅크샐러드 + 문자</span><span>뱅크샐러드 경로 실측</span></div>
+  <h2>메일 한 통을 원장으로 바꾸기까지</h2>
+  <div class="body cols-2">
+    <ul class="list">
+      <li><b>Gmail API를 HTTP Request 노드로 직접</b> — n8n 기본 Gmail 노드는 쓰기 권한까지 요구해서, 권한은 <code>gmail.readonly</code>만.</li>
+      <li><b>OAuth 앱을 프로덕션으로 게시</b> — 테스트 모드면 7일마다 토큰이 만료된다. 브랜딩 심사용 안내 페이지도 n8n이 서빙.</li>
+      <li><b>ZipCrypto를 Code 노드에서 순수 JS로 복호화</b> — n8n 압축 노드는 암호 zip을 못 푼다. 보조 서버를 띄우려다 불필요로 판단.</li>
+      <li><b>파일명에서 조회 기간</b>, 메일 제목에서 내보낸 시각을 읽는다.</li>
+    </ul>
+    <div style="display:grid;gap:12px;align-content:start">
+<pre class="code"><span class="c">// 첨부 파일명 → 이 파일이 덮는 기간</span>
+"김일섭님_<span class="k">2025-09-27~2026-09-27</span>.zip"
+
+<span class="c">// 메일 제목 → 내보낸 시각</span>
+"… 엑셀 내보내기 데이터 (<span class="k">2026-09-27 14:30:45</span>)"
+
+<span class="c">// 엑셀 "가계부 내역" 시트의 열</span>
+날짜(엑셀 일련번호) · 시간(하루 분수) · <span class="k">타입</span>
+대분류 · 소분류 · 내용 · 금액 · 화폐 · 결제수단</pre>
+      <div class="note warn">함정: xlsx 자체가 zip이라 Compression 노드로 직접 풀면 빈 출력 — mime을 바꿔 다시 포장해야 했다.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 13 -->
+<section class="slide" id="s13">
+  <div class="meta"><span class="act">2막 · 뱅크샐러드 + 문자</span><span>같은 9월, 두 데이터 소스 비교 (9/1–9/24)</span></div>
+  <h2>왜 <code style="font-size:.8em">타입=지출</code>만 세는가</h2>
+  <div class="body cols-2">
+    <div class="chart" id="cmpChart"></div>
+    <ul class="list">
+      <li>쿠팡와우카드 154,180원, 국민은행 지출(월세 + 통신비)은 <b>정확히 일치</b>.</li>
+      <li>차이는 뱅크샐러드가 네이버페이·페이코·카카오페이 결제를 <b>실제 가게 단위로 풀어서</b> 보여주기 때문. 그만큼 카드 줄에서 빠지고, 계좌→페이 충전은 <b>이체</b>로 따로 분리된다.</li>
+      <li>그래서 <b>이체까지 세면 같은 돈을 두 번</b> 센다. 지출만 합산.</li>
+      <li>회사 복지포인트로 결제한 구내식당은 제외, 네이버페이 포인트 결제는 지출 — 사용자가 정한 규칙을 코드에.</li>
+      <li>검증: 144행 → 레코드 100건, <b>2,168,586원 = 예상치와 원 단위까지 일치</b>.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 14 -->
+<section class="slide" id="s14">
+  <div class="meta"><span class="act">2막 · 뱅크샐러드 + 문자</span><span>worker/src/sms.js</span></div>
+  <h2>문자는 줄 번호가 아니라 줄 모양으로 읽는다</h2>
+  <div class="body cols-2">
+    <div style="display:grid;gap:12px;align-content:start">
+<pre class="code"><span class="c">// 현대카드 — 날짜·시각이 없는 양식</span>
+[Web발신]
+[현대카드]-승인
+김*섭님
+<span class="k">1,500원</span>(일시불)        <span class="c">← 금액 꼴</span>
+마노핀익스프레스신림   <span class="c">← 이름 꼴</span>
+누적:354,220원          <span class="c">← 누적 줄은 무시</span></pre>
+      <p class="small">현대카드는 2026년에만 양식을 세 번 바꿨다. 날짜가 없으면 문자를 받은 시각을 쓰고 <code>timeEstimated</code>로 표시.</p>
+    </div>
+    <ul class="list">
+      <li><b>누적·잔액·잔여한도 줄</b>을 결제액으로 읽지 않는다.</li>
+      <li><b>취소는 음수</b>, 할부 개월, 연말 문자가 연초에 오면 작년 날짜.</li>
+      <li><b>광고·안내 필터</b> — 인증번호·결제예정·명세서·이벤트·대출·배송 등.</li>
+      <li><b>발신처 조건</b> — 카드는 현대·국민·KB, 은행은 [KB]·국민이 없으면 버림. 다른 이름으로 “승인”을 흉내 낸 스팸 차단.</li>
+      <li><b>버린 문자도 원문과 이유를 남긴다</b>(최근 200개) — “문자가 반영 안 됐다” 조사의 출발점.</li>
+      <li><b><code>[테스트]</code>가 들어간 문자</b>는 저장 없이 해석 결과만 응답 — 라이브 검증용.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 15 -->
+<section class="slide" id="s15">
+  <div class="meta"><span class="act">2막 · 뱅크샐러드 + 문자</span><span>규칙이 못 읽은 문자만</span></div>
+  <h2>AI는 필드만 뽑고, 판단은 코드가 한다</h2>
+  <div class="body cols-12">
+    <div class="flow">
+      <div class="box"><div class="t">규칙 파서</div><div class="s">광고·발신처 필터 통과 + 형식을 못 알아봄 → retryable</div></div>
+      <div class="arrow">↓ 그런 문자만</div>
+      <div class="box"><div class="t">OpenAI gpt-4o-mini · strict JSON schema</div><div class="s">is_payment · direction · amount_krw · merchant · 시각</div></div>
+      <div class="arrow">↓</div>
+      <div class="box hot"><div class="t">applyAiResult — 원문 대조 검증</div><div class="s">통과해야 원장에 들어감</div></div>
+    </div>
+    <ul class="list">
+      <li><b>금액이 원문 숫자에 실제로 있어야</b> 인정 — AI가 없는 지출을 지어내지 못하게.</li>
+      <li><b>2천만원 초과 거부</b>, 가맹점이 원문에 없으면 “가맹점 미상”.</li>
+      <li>카드사·은행 구분, 본인 이체 제외는 <b>코드가</b> 정한다.</li>
+      <li>정상 양식·광고는 AI를 부르지 않는다 → 비용은 드물게 한 번.</li>
+      <li class="small" style="padding-left:20px">남은 약점(검토에서 지적): 금액 검증이 부분 문자열 비교라 누적액 안에 우연히 포함된 숫자도 통과할 수 있음.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 16 -->
+<section class="slide" id="s16">
+  <div class="meta"><span class="act">2막 · 뱅크샐러드 + 문자</span><span>첫 실제 문자, 2026-09-24 21:31</span></div>
+  <h2>원화 금액이 없는 해외결제</h2>
+  <div class="body cols-2">
+    <div style="display:grid;gap:12px;align-content:start">
+<pre class="code">현대 네이버 해외승인
+김*섭님
+09/24 21:31
+<span class="k">USD 22.12</span>
+RAILWAY</pre>
+      <div class="figure" style="font-size:44px">30,189<span class="u">원 · 추정</span></div>
+      <div class="foot">1 USD = 1,364.77원 · open.er-api.com (실패 시 frankfurter), 하루 단위 캐시</div>
+    </div>
+    <ul class="list">
+      <li>처음엔 “원화 없는 해외결제”로 버렸다 → 사용자 결정: <b>해외결제도 반영, 환율은 당일 조회</b>.</li>
+      <li>파서가 <code>{kind:'needsFx', currency}</code>를 돌려주면 n8n 쪽이 환율을 받아 다시 부른다 — <b>파서는 순수 함수로 유지</b>.</li>
+      <li>뱅크샐러드에 실제 원화 청구가 올라오면 <b>±10일 · 가게 이름 겹침 또는 금액 5% 이내</b>로 짝지어 추정액을 뺀다.</li>
+      <li>공교롭게 첫 문자가 이 프로젝트의 서버비였다 — 8월 9,274원 → 9월 $22.12.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 17 -->
+<section class="slide" id="s17">
+  <div class="meta"><span class="act">2막 · 뱅크샐러드 + 문자</span><span>worker/src/merge.js</span></div>
+  <h2>두 원장을 합칠 때 같은 돈을 두 번 세지 않기</h2>
+  <div class="body cols-2">
+    <div class="table-wrap"><table>
+      <tr><th>상황</th><th>규칙</th></tr>
+      <tr><td><b>내보내기 기간 안</b></td><td>뱅크샐러드가 정답. 문자는 금액 같고 날짜 ±1일인 행과 짝지어 버림</td></tr>
+      <tr><td><b>짝 없는 문자</b></td><td>내보낸 시각 24시간 전 이후면 유지(뱅크샐러드 동기화 지연), 그보다 오래됐으면 버림</td></tr>
+      <tr><td><b>페이 충전 문자</b></td><td>내보내기 이전이면 짝이 없어도 버림 — 충전 64,290원 vs 실제 결제 69,000원처럼 금액이 다르다</td></tr>
+      <tr><td><b>체크카드</b></td><td>같은 금액·같은 날·5분 안의 카드 문자 + 은행 문자는 은행 쪽 제거</td></tr>
+      <tr><td><b>해외 추정액</b></td><td>±10일, 이름 겹침 또는 금액 5% 이내</td></tr>
+    </table></div>
+    <div style="display:grid;gap:14px;align-content:start">
+      <p class="small">계기는 사용자의 질문 한 줄이었다.</p>
+      <div class="quote" style="font-size:24px"><span class="q">“</span>문자와 뱅크샐러드가 중복 계산되진 않겠지?<span class="q">”</span></div>
+      <div class="note">알려진 잔여 위험: 내보내기 직전 24시간 안의 문자가 뱅크샐러드와 금액이 다르게 기록되면(할인·포인트 분할) 다음 내보내기 전까지 잠깐 중복될 수 있다 — 다음 내보내기 때 자동 정리.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 18 -->
+<section class="slide" id="s18">
+  <div class="meta"><span class="act">2막 · 뱅크샐러드 + 문자</span><span>로직 정본은 한 곳</span></div>
+  <h2>n8n 노드 코드를 손으로 쓰지 않는다</h2>
+  <div class="body cols-12">
+    <div style="display:grid;gap:14px;align-content:start">
+<pre class="code"><span class="c"># worker/src (테스트가 있는 정본) → n8n Code 노드 8개</span>
+categories → normalize → banksalad → sms
+  → aggregate → merge → marks          <span class="c">의존 순서로 이어 붙임</span>
++ n8n/banksalad/*.js                   <span class="c">Gmail·zip·환율 등 어댑터</span>
+
+$ cd worker && npm test                <span class="c"># 90개 통과</span>
+$ python3 n8n/build_banksalad_node.py  <span class="c"># 검사 + 바뀔 노드</span>
+$ python3 n8n/build_banksalad_node.py --apply</pre>
+      <p class="small">계기: CODEF 시절 카테고리 규칙을 n8n에 손으로 복제했다가 한쪽만 고쳐 결과가 갈라진 적이 있다.</p>
+    </div>
+    <div style="display:grid;gap:12px;align-content:start">
+      <h3>라이브에 접속하기 전에 멈추는 검사</h3>
+      <ul class="list">
+        <li><b>못 벗긴 import/export</b></li>
+        <li><b>파일끼리 겹치는 최상위 이름</b> — <code>function</code>은 문법 오류 없이 뒤엣것이 조용히 덮어써서 따로 검사</li>
+        <li><b><code>node --check</code></b> 문법 오류</li>
+      </ul>
+      <div class="note warn">못 잡는 것: 없어진 함수를 부르는 실행 오류. 그래서 반영 전 <b>가짜 n8n 환경(mock)</b>에서 생성된 노드를 실제로 돌려 본다.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 19 -->
+<section class="slide" id="s19">
+  <div class="meta"><span class="act">2막 · 뱅크샐러드 + 문자</span><span>워크플로우 하나 · 노드 45개</span></div>
+  <h2>n8n 백엔드의 입구들</h2>
+  <div class="body">
+    <div class="table-wrap"><table>
+      <tr><th>웹훅</th><th>하는 일</th><th>응답</th></tr>
+      <tr><td><code>GET /expense-summary</code></td><td>원장에서 요약을 <b>그 자리에서</b> 계산. <code>?month=2026-07</code>이면 그 달 전체</td><td>요약 JSON · 형식 400 · 없는 달 404</td></tr>
+      <tr><td><code>POST /expense-import</code></td><td>Gmail 최신 내보내기 메일을 읽어 원장 교체</td><td>새 요약 + <code>importResult.changed</code></td></tr>
+      <tr><td><code>POST /expense-sms</code></td><td>결제 문자 → 규칙 → (필요하면) AI → 문자 원장</td><td>해석 결과</td></tr>
+      <tr><td><code>POST /expense-budget</code></td><td>이번 달 예산 저장 — 보낸 달에만 적용, 1일에 자동 초기화</td><td>새 요약</td></tr>
+      <tr><td><code>POST /expense-marks</code></td><td>받은 돈 체크 · 고정비 직접 추가</td><td>새 요약</td></tr>
+    </table></div>
+    <div class="cols-2" style="display:grid;gap:20px">
+      <div class="note">모든 입구가 같은 모양: 웹훅 → 설정값(토큰) → 인증 IF(토큰 일치 <b>그리고 비어 있지 않음</b>) → Code → 응답, 실패는 401.</div>
+      <div class="note warn">원장은 n8n <code>$getWorkflowStaticData</code>. 두 실행이 몇 초 안에 겹치면 늦게 끝난 쪽이 덮어쓰는 한계가 있다 — 확률이 낮아 감수.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 20 -->
+<section class="slide" id="s20">
+  <div class="meta"><span class="act">2막 · 뱅크샐러드 + 문자</span><span>aggregate.js ↔ Models.swift</span></div>
+  <h2>요약 JSON이 앱과의 계약이다</h2>
+  <div class="body cols-2">
+<pre class="code">{
+  "total": 2148200,          <span class="c">// 합계</span>
+  "widgetTotal": 1548200,    <span class="c">// 위젯용: 월세·관리비 제외</span>
+  "projectedMonth": 2428703, <span class="c">// 이달 예상</span>
+  "byDay": [...], "byCategory": [...],
+  "transactions": [...],     <span class="c">// 이번 달 전체</span>
+  "fixedExpenses": [...],
+  "deposits": [...], "hiddenDeposits": [...],
+  "returnedTotal": 125000,
+  "monthlyTotals": [...],    <span class="c">// 월별 지출</span>
+  "lastMonthByDay": [...],   <span class="c">// 지난달 비교선</span>
+  "stale": false             <span class="c">// 내보내기 7일 초과면 ⚠</span>
+}</pre>
+    <ul class="list">
+      <li><b>새 필드는 항상 옵셔널</b> — 옛 서버 응답도, 새 서버 응답도 앱이 죽지 않는다.</li>
+      <li><b>거래 한 건 단위로 느슨하게 읽기</b>(<code>Lossy&lt;T&gt;</code>) — 문자·AI·엑셀 여러 경로에서 온 한 건이 이상해도 나머지는 읽힌다.</li>
+      <li>같은 분·같은 가게·같은 금액의 거래가 두 번 와도 목록이 꼬이지 않게 <b>순번을 붙인 ID</b>.</li>
+      <li>필드를 바꾸면 <code>aggregate.js</code>와 <code>Models.swift</code>를 같이 고친다 — CLAUDE.md의 규칙.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 21 -->
+<section class="slide" id="s21">
+  <div class="meta"><span class="act">3막 · 앱 기능</span><span>SwiftUI + WidgetKit</span></div>
+  <h2>메인 화면: 요약 → 캘린더 → 최근 내역</h2>
+  <div class="body cols-21">
+    <div class="phone" id="mainPhone"></div>
+    <ul class="list">
+      <li><b>요약 카드</b> — 합계, 누적 지출 곡선(단조 스플라인) + 예산 목표선 + <b>지난달 회색 선</b>, 건수·하루 평균·이달 예상 같은 너비 세 칸, 예산 막대.</li>
+      <li><b>그래프 훑기</b> — 누르고 끌면 그 날짜의 누적·그날 지출·지난달 같은 날.</li>
+      <li><b>기간 태그 ▾</b> → 월별 지출. 달을 고르면 메인 전체가 그 달로.</li>
+      <li>오른쪽 위 아이콘 — 카테고리 · 받은 돈 · 고정비 · 설정.</li>
+      <li>카드 디자인은 amicro Mono Charts 참고 — 작은 제목 + 알약 태그, 큰 숫자, 안쪽 차트 칸, 고정폭 숫자.</li>
+      <li><b>위젯</b>: 작은 크기는 월세·관리비를 뺀 숫자 하나, 결제 문자 단축어 끝의 「지출 위젯 새로고침」으로 결제 직후 갱신.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 22 -->
+<section class="slide" id="s22">
+  <div class="meta"><span class="act">3막 · 앱 기능</span><span>9월 실제 데이터</span></div>
+  <h2>누적 지출과 지난달 비교선</h2>
+  <div class="body" style="gap:14px">
+    <div class="chart" id="cumChart"></div>
+    <div class="legend"><span><i></i>9월 누적</span><span><i class="l2"></i>8월 누적(같은 날짜끼리)</span><span><i class="l3"></i>예산 목표선 230만</span></div>
+    <p class="small" id="cumNote"></p>
+  </div>
+</section>
+
+<!-- 23 -->
+<section class="slide" id="s23">
+  <div class="meta"><span class="act">3막 · 앱 기능</span><span>9월 1–27일</span></div>
+  <h2>캘린더 히트맵과 카테고리</h2>
+  <div class="body cols-2">
+    <div style="display:grid;gap:10px;align-content:start">
+      <div class="cal" id="calGrid"></div>
+      <p class="small">많이 쓴 날일수록 진하게. 날짜를 누르면 그날 전체 내역이 달력 아래 펼쳐진다. 23일의 진한 칸은 월세.</p>
+    </div>
+    <div style="display:grid;gap:14px;align-content:start">
+      <div class="chart" id="catChart"></div>
+      <p class="small">카테고리는 가게 이름 규칙으로 분류하고, 못 맞추면 뱅크샐러드 대분류를 빌린다. 자주 나오는 8개는 색을 고정 — 해시로만 고르면 주거/공과금과 쇼핑이 둘 다 빨강이 된 적이 있다.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 24 -->
+<section class="slide" id="s24">
+  <div class="meta"><span class="act">3막 · 앱 기능</span><span>worker/src/categories.js</span></div>
+  <h2>고정비: 카테고리가 아니라 가게 이름으로</h2>
+  <div class="body cols-2">
+    <div class="table-wrap"><table id="fixedTable">
+      <tr><th>항목</th><th>매칭</th><th class="r">9월</th></tr>
+    </table></div>
+    <ul class="list">
+      <li>8월 실제 결제내역을 사용자와 <b>한 줄씩</b> 보며 목록을 확정. 서버비(Railway)도 “고정비로 넣어라”.</li>
+      <li><b>금액 범위 매칭</b> — 계좌 적요엔 “카카오페이”만 찍혀서, 핸드폰 요금은 6만–8만원 범위로 다른 카카오페이 결제와 구분.</li>
+      <li><b>아직 안 나간 항목</b>은 지난달 같은 항목의 실제 결제액으로 예상(없을 때만 8월 실측 기본값).</li>
+      <li><b>직접 추가</b> — 지출 내역에서 결제를 체크하면 그 가게가 <b>매달</b> 고정비가 된다. 같은 달 여러 건이면 고른 금액과 가장 가까운 것 하나.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 25 -->
+<section class="slide" id="s25">
+  <div class="meta"><span class="act">3막 · 앱 기능</span><span>“친구 몫까지 결제하고 돈을 돌려받는 경우는?”</span></div>
+  <h2>받은 돈: 자동으로 빼지 않고, 체크한 것만</h2>
+  <div class="body cols-12">
+    <ul class="list">
+      <li>이번 달 입금 목록(뱅크샐러드 수입·이체 + 국민은행 입금 문자)에서 <b>체크한 입금만</b> 지출에서 뺀다 — 환불·급여도 입금이라 자동은 위험.</li>
+      <li>원래 결제의 카테고리에서 빼지 않고 <b>“돌려받은 돈” 음수 내역 한 줄로</b> — 그래서 합계·카테고리·캘린더·위젯이 따로 계산 없이 한 번에 맞는다.</li>
+      <li><b>체크는 입금 ID가 아니라 금액 + 날짜(±1일)로 기억</b> — 문자로 먼저 들어온 입금이 나중에 뱅크샐러드 행(다른 시각·다른 적요)으로 바뀌어도 풀리지 않는다.</li>
+      <li>월급은 목록에 아예 안 올리고, 월급을 내 다른 계좌로 옮긴 같은 금액(3일 안)도 뺀다.</li>
+    </ul>
+    <div class="phone" id="depPhone"></div>
+  </div>
+</section>
+
+<!-- 26 -->
+<section class="slide" id="s26">
+  <div class="meta"><span class="act">3막 · 앱 기능</span><span>“자꾸 누락된 이유가 뭐지?”</span></div>
+  <h2>짐작으로 만든 필터가 친구의 송금을 조용히 버렸다</h2>
+  <div class="body cols-2">
+    <div style="display:grid;gap:12px;align-content:start">
+<pre class="code"><span class="c">// 실제 엑셀 행 (9/17)</span>
+타입   대분류    결제수단          내용    금액
+이체   이체      카카오페이 머니   이*규   <span class="k">75,000</span>   <span class="c">← 친구 송금</span>
+이체   내계좌이체 카카오페이 머니   김*섭   64,290   <span class="c">← 충전</span></pre>
+      <p class="small">처음 규칙: “페이 머니로 들어온 이체 = 계좌에서 충전한 돈”이라 짐작하고 전부 버림. 실제 파일을 보니 충전은 뱅크샐러드가 이미 <b>내계좌이체</b>로 따로 표시해 주고 있었다.</p>
+    </div>
+    <div style="display:grid;gap:14px;align-content:start">
+      <h3>고친 것 두 가지</h3>
+      <ul class="list">
+        <li><b>규칙을 실제 파일에 맞춤</b> — 불러오기 실행 기록에 남은 엑셀 162행을 꺼내 새 규칙을 먼저 돌려 보고 반영.</li>
+        <li><b>걸러낸 입금을 버리지 않는다</b> — 이유 태그(충전 · 내 계좌끼리 · 자산 등록)를 붙여 「숨긴 입금 N건」으로 접어서 보여준다. 규칙이 또 틀려도 사라지지 않고, 거기서도 체크할 수 있다.</li>
+      </ul>
+      <div class="foot">9/27 기준 입금 3건 · 숨김 11건</div>
+    </div>
+  </div>
+</section>
+
+<!-- 27 -->
+<section class="slide" id="s27">
+  <div class="meta"><span class="act">3막 · 앱 기능</span><span>aggregate.js · projectedMonth</span></div>
+  <h2>이달 예상: 월세를 30번 세지 않기</h2>
+  <div class="body cols-2">
+    <div style="display:grid;gap:14px;align-content:start">
+      <div class="box dim"><div class="t">예전</div>
+<pre class="code" style="border:0;padding:8px 0 0">하루 평균 × 이달 날수
+<span class="c">// 3일에 월세 60만원이 나가면</span>
+630,000 ÷ 3 × 30 = <span class="k">6,300,000원</span></pre></div>
+      <div class="box hot"><div class="t">지금</div>
+<pre class="code" style="border:0;padding:8px 0 0;background:transparent">(합계 − 나간 고정비) ÷ 지난 날수 × 이달 날수
+  + 이번 달 고정비 전체(안 나간 것은 예상액)</pre></div>
+    </div>
+    <div style="display:grid;gap:14px;align-content:start">
+      <div class="table-wrap"><table>
+        <tr><th>9/27 기준</th><th class="r">금액</th></tr>
+        <tr><td>합계</td><td class="r num">2,148,200</td></tr>
+        <tr><td>이미 나간 고정비</td><td class="r num">− 729,680</td></tr>
+        <tr><td>생활비 ÷ 27 × 30</td><td class="r num">1,576,133</td></tr>
+        <tr><td>고정비 전체(관리비·와우 예정 포함)</td><td class="r num">+ 852,570</td></tr>
+        <tr><td><b>이달 예상</b></td><td class="r num"><b>2,428,703</b></td></tr>
+      </table></div>
+      <p class="small">예전 방식은 2,386,890원. 말일에 가까워 차이가 작지만 월초 1–2주에 크게 흔들렸다. 예산 초과 판단도 이 값 기준으로 바꿨다.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 28 -->
+<section class="slide" id="s28">
+  <div class="meta"><span class="act">3막 · 앱 기능</span><span>“방금 내보냈는데 왜 갱신 안 됨?”</span></div>
+  <h2>정해진 시각의 확인을 없애고 버튼 하나로</h2>
+  <div class="body cols-2">
+    <div style="display:grid;gap:14px;align-content:start">
+      <div class="tl">
+        <div class="tl-row"><div class="tl-date">12:00</div><div class="tl-dot"></div><div class="tl-text">서버 정기 확인(9·12·15·18·21·23시)</div></div>
+        <div class="tl-row"><div class="tl-date">12:50</div><div class="tl-dot"></div><div class="tl-text">사용자가 뱅크샐러드에서 내보냄</div></div>
+        <div class="tl-row turn"><div class="tl-date">12:51</div><div class="tl-dot"></div><div class="tl-text">앱에 안 보임 — 다음 확인은 15:00</div></div>
+      </div>
+      <div class="quote" style="font-size:22px"><span class="q">“</span>내보내기 하고 앱에서 불러오기 버튼을 눌러서 동작시키는 건 어때?<span class="q">”</span></div>
+    </div>
+    <ul class="list">
+      <li><b>「↻ 뱅크샐러드 불러오기」</b> — 서버가 그 자리에서 메일을 읽고 새 요약을 돌려준다. <b>1.9초</b>.</li>
+      <li>새 메일이 아직 안 왔으면 지난 파일을 다시 읽고 <code>changed:false</code> → “새 내보내기 메일이 아직 없어요”.</li>
+      <li>시간별 확인이 없으면 자정·월초에 요약이 안 바뀐다 → <b>요약 GET이 요청마다 원장에서 다시 계산</b>(staticData엔 쓰지 않음). 전체 검토에서 5개 관점이 지적한 문제도 같이 해결.</li>
+      <li>옮기는 순서: 새 앱을 폰에 설치하고 버튼을 확인한 <b>뒤에</b> 스케줄을 끈다.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 29 -->
+<section class="slide" id="s29">
+  <div class="meta"><span class="act">3막 · 앱 기능</span><span>뱅크샐러드 1년치 한 번 불러오기 (1,862건)</span></div>
+  <h2>월별 지출</h2>
+  <div class="body cols-12">
+    <div class="chart" id="monChart"></div>
+    <div style="display:grid;gap:14px;align-content:start">
+      <ul class="list">
+        <li>원장 보관을 70일 → <b>13개월</b>로. 첫 불러오기가 1일부터가 아니면 그 달은 일부라 뺀다.</li>
+        <li><code>?month=</code> — 그 달이 끝난 시점으로 같은 계산을 돌려 <b>카테고리·캘린더·고정비까지</b> 그 달 기준.</li>
+        <li>계산량: 1,560건으로 재현해 <b>18ms</b>. 원장 크기 61KB → 약 330KB.</li>
+      </ul>
+      <div class="note">“서버비 더 나가려나?” → 요금은 대부분 n8n이 24시간 켜져 있는 비용이라 사실상 영향 없음.</div>
+    </div>
+  </div>
+</section>
+
+<!-- 30 -->
+<section class="slide" id="s30">
+  <div class="meta"><span class="act">3막 · 앱 기능</span><span>사용자 피드백으로 줄인 것</span></div>
+  <h2>설명 문구는 계속 뺐다</h2>
+  <div class="body cols-2">
+    <ul class="list">
+      <li>“이번 달 지출” 작은 제목 — 화면 제목과 중복</li>
+      <li>예산 막대의 “62% 사용 · 달의 84%가 지났으니 여유 있습니다”</li>
+      <li>“다음 확인 15:00”, “9/27 14:30 내보냄”, 갱신 시각</li>
+      <li>설정의 <b>서버 주소·API 토큰 입력 칸</b>과 데이터 출처</li>
+      <li>뱅크샐러드 내보내기 알림, “여유/초과 페이스” 단어</li>
+    </ul>
+    <div style="display:grid;gap:14px;align-content:start">
+      <div class="note warn">토큰 입력 칸을 지우다 찾은 함정: 앱이 불러올 때마다 그 칸의 값을 폰에 저장하고 저장값을 먼저 썼다. <b>토큰을 바꿔 새로 빌드해도 폰은 옛 토큰을 계속 쓴다.</b> 이제 빌드에 든 값만 쓰고, 옛 저장값은 첫 실행 때 지운다.</div>
+      <p class="small">방식: 앱과 위젯의 보조·안내 문구를 전부 뽑아 표로 보여주고, 사용자가 번호로 고르게 했다. 앱은 폰이 다크 모드여도 항상 밝은 테마로.</p>
+    </div>
+  </div>
+</section>
+
+<!-- 31 -->
+<section class="slide" id="s31">
+  <div class="meta"><span class="act">4막 · 일하는 방식</span><span>새 화면은 항상</span></div>
+  <h2>목업 먼저, 확인 받고, 모아서 배포</h2>
+  <div class="body" style="gap:16px">
+    <div class="lane" style="--n:5">
+      <div class="box"><div class="t">preflight.html 목업</div><div class="s">2,288줄 · 폰 폭 393px</div></div>
+      <div class="box"><div class="t">사용자 확인</div><div class="s">“이대로 반영해줘”</div></div>
+      <div class="box"><div class="t">worker/src + 테스트</div><div class="s">90개</div></div>
+      <div class="box"><div class="t">mock → 라이브</div><div class="s">401 · 400 · 200 확인</div></div>
+      <div class="box hot"><div class="t">Swift · xcodebuild · 시뮬레이터</div><div class="s">커밋은 확인 후</div></div>
+    </div>
+    <div class="cols-2" style="display:grid;gap:22px">
+      <ul class="list">
+        <li><b>라이브 검증은 흔적 없이</b> — <code>[테스트]</code> 문자(저장 안 함), 없는 가게를 고정비에 넣었다가 바로 빼기.</li>
+        <li><b>로컬 테스트 서버</b> — 실제 서버엔 9월 데이터뿐이라, worker/src로 1년치 가짜 원장을 계산하는 서버를 띄워 시뮬레이터로 지난 달 화면 확인.</li>
+      </ul>
+      <ul class="list">
+        <li><b>규칙을 바꿀 땐 실제 데이터에 먼저</b> — 엑셀 162행에 새 입금 규칙을 돌려 보고 반영.</li>
+        <li><b>커밋 전 토큰 검사</b> — 스테이징된 diff에 토큰 원문이 없는지 매번.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- 32 -->
+<section class="slide" id="s32">
+  <div class="meta"><span class="act">4막 · 일하는 방식</span><span>같은 n8n에 업무 자동화가 같이 돈다</span></div>
+  <h2>라이브를 건드릴 때의 규칙</h2>
+  <div class="body cols-2">
+    <ul class="list">
+      <li><b>관리자 API 키는 출력하지 않는다</b> — 이 프로젝트 전용이 아니라 인스턴스 전체 권한.</li>
+      <li><b>쓰기 전에 워크플로우 ID 확인</b>, 바꾸기 전 전체 백업.</li>
+      <li>PUT은 <b>name · nodes · connections · settings 네 필드만</b> — 읽기 전용 필드를 같이 보내면 400이거나 의도치 않은 덮어쓰기.</li>
+      <li><b>Railway는 기존 프로젝트 하나만</b> — 오해로 새 프로젝트에 n8n을 새로 띄웠다가 전부 지운 일이 있다. n8n 서비스의 이미지·환경변수도 건드리지 않는다.</li>
+    </ul>
+    <ul class="list">
+      <li><b>비밀값은 문서에 위치만</b> — 토큰, zip 비밀번호, API 키는 값을 쓰지 않는다. 채팅으로도 받지 않는다.</li>
+      <li>앱 토큰은 <b>일곱 군데</b>에 복제(n8n 설정값 노드 5개, <code>Secrets.swift</code>, 단축어 헤더) — 바꿀 땐 전부. 일원화는 남은 과제.</li>
+      <li><b>동료의 사본을 다룰 때</b>는 내 라이브·내 폴더를 읽기 전용으로 — CLAUDE.md 맨 위의 안전 규칙.</li>
+      <li>자동 모드가 n8n 쓰기를 확률적으로 막으면, 우회하지 않고 짧게 설명하고 다시 승인받는다.</li>
+    </ul>
+  </div>
+</section>
+
+<!-- 33 -->
+<section class="slide" id="s33">
+  <div class="meta"><span class="act">4막 · 일하는 방식</span><span>대부분 에러 없이 틀린 숫자를 보여주는 종류</span></div>
+  <h2>조용한 버그 모음</h2>
+  <div class="body">
+    <div class="table-wrap"><table>
+      <tr><th>버그</th><th>왜 조용했나</th><th>대응</th></tr>
+      <tr><td><b>전각 <code>ＳＫ텔레콤</code></b></td><td>카테고리는 ‘텔레콤’으로 맞았고, 고정비 키워드 매칭만 실패</td><td>입력 경로마다 NFKC 정규화</td></tr>
+      <tr><td><b>첫 매치 우선 분류</b></td><td>‘쿠팡(와우 멤버십)’이 ‘쿠팡’=쇼핑에 먼저 걸림</td><td>먼저 보는 <code>PRIORITY_RULES</code></td></tr>
+      <tr><td><b>결제대행사 이름</b></td><td>가게 대신 “NHNKCP”, “토스페이먼츠”가 옴</td><td>PG 이름 떼고 분류</td></tr>
+      <tr><td><b>테스트 시한폭탄</b></td><td>8월 고정 데이터를 “이번 달”로 걸러 9/1부터 5개 실패</td><td>테스트는 <code>now</code>를 넘긴다</td></tr>
+      <tr><td><b>cron 이름 “매시간”</b></td><td>실제로는 3시간 간격 — 결제가 최대 3시간 안 보임</td><td>버그 아님, 문서로 못 박음</td></tr>
+      <tr><td><b>필터 부분 문자열</b></td><td>제외 패턴 “충전”이 하이패스 충전까지 삼킬 수 있음</td><td>패턴 추가 시 부작용 점검</td></tr>
+    </table></div>
+  </div>
+</section>
+
+<!-- 34 -->
+<section class="slide" id="s34">
+  <div class="meta"><span class="act">4막 · 배운 것</span><span>동료에게 권하고 싶은 것</span></div>
+  <h2>배운 것</h2>
+  <div class="body cols-2" style="gap:14px 44px">
+    <div class="stat"><span class="k">경로가 먼저</span><span class="d" style="font-size:15.5px">가장 오래 걸린 건 코딩이 아니라 “이 데이터를 합법적으로, 싸게 가져올 길”이었다. 비용 한 줄(월 80만원)이 설계를 통째로 바꾼다.</span></div>
+    <div class="stat"><span class="k">짐작 말고 실제 데이터</span><span class="d" style="font-size:15.5px">문자 양식, 엑셀의 이체 표시, 전각 문자 — 전부 실제 한 건을 보고 나서야 맞았다.</span></div>
+    <div class="stat"><span class="k">걸러낸 것은 보여주기</span><span class="d" style="font-size:15.5px">필터는 틀린다. 버린 문자는 이유와 함께 남기고, 숨긴 입금은 접어서 보여주면 틀려도 찾을 수 있다.</span></div>
+    <div class="stat"><span class="k">로직 정본은 하나</span><span class="d" style="font-size:15.5px">테스트가 있는 곳에서 고치고 나머지는 생성한다. 두 벌을 손으로 맞추면 반드시 갈라진다.</span></div>
+    <div class="stat"><span class="k">결정을 기록에 박기</span><span class="d" style="font-size:15.5px">“버그로 보고 되돌리지 말 것”. 세션이 바뀌어도 사용자가 정한 것을 다시 뒤집지 않게.</span></div>
+    <div class="stat"><span class="k">AI에겐 필드만</span><span class="d" style="font-size:15.5px">AI는 읽기를 돕고, 돈이 걸린 판단(금액 검증, 제외 규칙)은 코드가 한다.</span></div>
+  </div>
+</section>
+
+<!-- 35 -->
+<section class="slide" id="s35">
+  <div class="meta"><span class="act">마무리</span><span>남은 과제</span></div>
+  <div class="body cols-12" style="align-content:center">
+    <div style="display:grid;gap:18px">
+      <h2>다음에 할 것</h2>
+      <div class="table-wrap"><table>
+        <tr><th>항목</th><th>상태</th></tr>
+        <tr><td><b>시간별 확인 끄기</b></td><td><span class="tag warn">폰 설치 확인 후</span></td></tr>
+        <tr><td><b>앱 이름</b> — 이번달 · 얼마썼지 · Spent …</td><td><span class="tag">고민 중</span></td></tr>
+        <tr><td><b>토큰 일원화</b> — 일곱 군데 복제</td><td><span class="tag">선택</span></td></tr>
+        <tr><td><b>불러오기 실패 알림</b> — Gmail 토큰 만료·zip 비밀번호</td><td><span class="tag">선택</span></td></tr>
+        <tr><td><b>App Group</b> — 위젯과 앱 설정 공유</td><td><span class="tag">선택</span></td></tr>
+        <tr><td><b>전체 검토 미검증 항목</b> — 8개 관점 중 교차 확인된 것부터</td><td><span class="tag">선택</span></td></tr>
+      </table></div>
+    </div>
+    <div style="display:grid;gap:12px;align-content:center;justify-items:start">
+      <div class="figure" style="font-size:64px" id="endTotal">–</div>
+      <p class="lede">오늘 아침 위젯이 보여준 숫자. 한 달 전엔 이 숫자 하나를 위해 카드사 로그인을 맡길지 고민하고 있었다.</p>
+      <div class="foot">감사합니다 · 질문 환영</div>
+    </div>
+  </div>
+</section>
+
+</div>
+</div>
+
+<div class="controls" role="navigation" aria-label="슬라이드 이동">
+  <button type="button" id="prev" aria-label="이전 슬라이드">←</button>
+  <span class="count" id="count">1 / 35</span>
+  <button type="button" id="next" aria-label="다음 슬라이드">→</button>
+  <button type="button" id="theme" aria-label="밝게·어둡게 전환">◐</button>
+</div>
+
+<script>
+(() => {
+  // ── 실제 데이터 (2026-09-27, 요약 API에서 필요한 필드만) ──
+  const D = {
+    total: 2148200, budget: 2300000, daysElapsed: 27, daysInMonth: 30, dailyAverage: 79563, projectedMonth: 2428703,
+    transactionCount: 113, returnedTotal: 125000, widgetTotal: 1548200,
+    byDay: [0, 98030, 2000, 68900, 92450, 111000, 2000, 58000, 22780, 28160, 67460, 30110, 95700, 73000, 193346, 41510, 146890, 50400, 117950, 10000, 74200, 0, 613900, 75980, 30234, 44200, 0],
+    lastMonthByDay: [31150, 0, 23760, 108675, 61400, 64100, 54830, 79700, 16550, 77090, 104300, 102190, 265900, 23730, 312466, 31300, 139700, 115200, 81980, 107770, 1262780, 82683, 35600, 52212, 49894, 4642, 128840, 97385, 26333, 17540, 181430],
+    byCategory: [["주거/공과금", 600000], ["쇼핑", 461884], ["구독/디지털", 184546], ["마트/장보기", 167380], ["식비", 137200], ["교육/학습", 128000], ["통신", 97600], ["운동/여가", 85000], ["카페", 78000], ["자동차", 65000], ["뷰티/미용", 56490], ["기타", 49500], ["여행/숙박", 47000], ["교통", 33100], ["의료/건강", 25000], ["배달", 21990], ["편의점", 15910], ["문화/여가", 11800], ["이체/송금", 5000], ["생활", 2800], ["돌려받은 돈", -125000]],
+    monthlyTotals: [["2025-10", 3099883], ["2025-11", 2587275], ["2025-12", 2664913], ["2026-01", 3359871], ["2026-02", 2230550], ["2026-03", 5504537], ["2026-04", 3428879], ["2026-05", 4072335], ["2026-06", 4261237], ["2026-07", 6596721], ["2026-08", 3741130], ["2026-09", 2148200]],
+    fixed: [["월세", "paid", 600000], ["관리비", "pending", 115000], ["통신비", "paid", 23100], ["핸드폰 요금 (카카오페이)", "paid", 69000], ["IoT 자동이체", "paid", 5500], ["Railway 호스팅", "paid", 30180], ["쿠팡 와우 멤버십", "pending", 7890], ["컬리멤버십", "paid", 1900]],
+  };
+  const won = n => Math.round(n).toLocaleString("ko-KR");
+  const compact = n => n >= 10000 ? `${(n / 10000).toFixed(n >= 1000000 ? 0 : 1).replace(/\.0$/, "")}만` : won(n);
+  const $ = id => document.getElementById(id);
+  const NS = "http://www.w3.org/2000/svg";
+
+  $("stTotal").textContent = `${won(D.total)}원`;
+  $("endTotal").innerHTML = `${won(D.widgetTotal)}<span class="u">원</span>`;
+
+  // ── 앱 화면 재현 ──
+  const phoneMain = (withChart) => `
+    <div class="nav"><b>이번 달 지출</b><span>◔↙☑⚙</span></div>
+    <div class="card">
+      <span class="tag ptag">9월 1–27일 ▾</span>
+      <div class="bignum">${won(D.total)}<small>원</small></div>
+      ${withChart ? `<div class="stagebox chart">${cumSvg(260, 76, false)}</div>` : ""}
+      <div class="stats"><div><span>건수</span><b>${D.transactionCount}</b></div><div><span>하루 평균</span><b>${won(D.dailyAverage)}</b></div><div><span>이달 예상</span><b>${won(D.projectedMonth)}</b></div></div>
+      <div class="row"><span>예산 ${won(D.budget)}원</span><span>${Math.round(D.total / D.budget * 100)}%</span></div>
+      <div class="bar"><i style="width:${Math.min(100, D.total / D.budget * 100)}%"></i></div>
+      <span class="btn">↻ 뱅크샐러드 불러오기</span>
+    </div>`;
+  $("heroPhone").innerHTML = phoneMain(true);
+  $("mainPhone").innerHTML = phoneMain(true) + `
+    <div class="card"><div class="row" style="font-family:var(--sans);font-weight:600;color:var(--ink-3)"><span>캘린더 · 9월</span><span></span></div>
+    <div class="cal" style="gap:3px">${calCells(true)}</div></div>`;
+  $("depPhone").innerHTML = `
+    <div class="nav"><b style="font-size:17px">받은 돈</b><span></span></div>
+    <div class="card">
+      <span class="tag ptag">이번 달 3건</span>
+      <div class="bignum" style="color:var(--good)">−${won(D.returnedTotal)}<small>원 내 지출에서 뺌</small></div>
+      ${[["감기오늘", "9/26 · 국민은행", 1, false], ["허*", "9/21 · 국민은행", 50000, true], ["이*규", "9/17 · 카카오페이 머니", 75000, true]].map(([n, m, a, on]) => `
+        <div style="display:flex;align-items:center;gap:8px;border-top:1px solid var(--rule);padding-top:8px">
+          <span style="width:16px;height:16px;border-radius:50%;flex:none;${on ? "background:var(--good)" : "border:1.5px solid var(--ink-3)"}"></span>
+          <span style="flex:1;min-width:0"><b style="font-size:12px;display:block">${n}</b><span style="font-size:9.5px;color:var(--ink-3)">${m}</span></span>
+          <b class="mono" style="font-size:12px;color:${on ? "var(--good)" : "var(--ink)"}">+${won(a)}</b></div>`).join("")}
+      <div style="border-top:1px dashed var(--rule-2);padding-top:8px;font-size:11px;color:var(--ink-3);font-weight:600">› 숨긴 입금 11건 <span style="font-weight:400">충전 · 내 계좌끼리 · 자산 등록</span></div>
+    </div>`;
+
+  // ── 누적 그래프 ──
+  function cum(a) { let t = 0; return a.map(v => (t += v)); }
+  function smooth(pts) {
+    if (pts.length < 2) return "";
+    let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+    for (let i = 1; i < pts.length; i++) {
+      const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], mx = (x0 + x1) / 2;
+      d += ` C${mx.toFixed(1)},${y0.toFixed(1)} ${mx.toFixed(1)},${y1.toFixed(1)} ${x1.toFixed(1)},${y1.toFixed(1)}`;
+    }
+    return d;
+  }
+  function cumSvg(W, H, labels) {
+    const N = D.daysInMonth, now = cum(D.byDay), last = cum(D.lastMonthByDay).slice(0, N);
+    const top = Math.max(...now, ...last, D.budget) * 1.06, padL = labels ? 4 : 2, padR = labels ? 70 : 4, padT = 8, padB = labels ? 22 : 4;
+    const x = i => padL + (i / (N - 1)) * (W - padL - padR);
+    const y = v => padT + (1 - v / top) * (H - padT - padB);
+    const p1 = now.map((v, i) => [x(i), y(v)]), p2 = last.map((v, i) => [x(i), y(v)]);
+    const end = p1[p1.length - 1], endL = p2[Math.min(now.length, p2.length) - 1];
+    const area = `${smooth(p1)} L${end[0].toFixed(1)},${(H - padB).toFixed(1)} L${padL},${(H - padB).toFixed(1)} Z`;
+    const ticks = labels ? [1, 10, 20, N].map(d => `<text x="${x(d - 1).toFixed(1)}" y="${H - 4}" text-anchor="middle">${d}일</text>`).join("") : "";
+    const endLabels = labels ? `
+      <text x="${end[0] + 10}" y="${end[1] + 4}" class="lbl-strong">${compact(now[now.length - 1])}</text>
+      <text x="${endL[0] + 10}" y="${endL[1] + 4}">8월 ${compact(last[now.length - 1])}</text>
+      <text x="${x(N - 1) + 6}" y="${y(D.budget) + 4}">예산 ${compact(D.budget)}</text>` : "";
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="9월 누적 지출과 8월 비교">
+      <defs><linearGradient id="gf${W}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--ink)" stop-opacity=".16"/><stop offset="1" stop-color="var(--ink)" stop-opacity="0"/></linearGradient></defs>
+      ${labels ? [0.25, 0.5, 0.75].map(f => `<line x1="${padL}" x2="${W - padR}" y1="${(padT + f * (H - padT - padB)).toFixed(1)}" y2="${(padT + f * (H - padT - padB)).toFixed(1)}" stroke="var(--rule)" stroke-width="1"/>`).join("") : ""}
+      <line x1="${x(0)}" y1="${y(0)}" x2="${x(N - 1)}" y2="${y(D.budget)}" stroke="var(--ink-3)" stroke-width="1.2" stroke-dasharray="3 4" fill="none"/>
+      <path d="${smooth(p2)}" fill="none" stroke="var(--ink-3)" stroke-opacity=".6" stroke-width="${labels ? 2 : 1.5}"/>
+      <path d="${area}" fill="url(#gf${W})"/>
+      <path d="${smooth(p1)}" fill="none" stroke="var(--ink)" stroke-width="${labels ? 3 : 2}" stroke-linecap="round"/>
+      <circle cx="${end[0].toFixed(1)}" cy="${end[1].toFixed(1)}" r="${labels ? 5 : 3.5}" fill="var(--sheet)" stroke="var(--ink)" stroke-width="2"/>
+      ${ticks}${endLabels}
+    </svg>`;
+  }
+  $("cumChart").innerHTML = cumSvg(1100, 360, true);
+  {
+    const now = cum(D.byDay), last = cum(D.lastMonthByDay), i = now.length - 1, diff = now[i] - last[i];
+    $("cumNote").innerHTML = `9/27까지 ${won(now[i])}원, 8월 같은 날까지 ${won(last[i])}원 — 앱 문구로는 <b style="color:var(--good)">“지난달 이맘때보다 ${won(Math.abs(diff))}원 ${diff <= 0 ? "적게" : "많이"}”</b>. 8월은 21일 하루에 월세·치과·쇼핑이 몰려 곡선이 한 번에 뛴다.`;
+  }
+
+  // ── 캘린더 ──
+  function mix(t) {
+    return `color-mix(in srgb, var(--ramp-hi) ${Math.round(t * 100)}%, var(--ramp-lo))`;
+  }
+  function calCells(mini) {
+    const max = Math.max(...D.byDay), first = new Date(Date.UTC(2026, 8, 1)).getUTCDay();
+    let h = mini ? "" : ["일", "월", "화", "수", "목", "금", "토"].map(w => `<span class="wd">${w}</span>`).join("");
+    for (let i = 0; i < first; i++) h += `<span class="d empty"></span>`;
+    for (let d = 1; d <= D.daysInMonth; d++) {
+      const a = D.byDay[d - 1];
+      if (a == null) { h += `<span class="d" style="color:var(--ink-3)"><b>${d}</b></span>`; continue; }
+      const t = a > 0 ? 0.25 + 0.75 * a / max : 0;
+      const bg = a > 0 ? mix(t) : "var(--rule)";
+      const fg = t > 0.62 ? "var(--sheet)" : "var(--ink)";
+      h += mini
+        ? `<span class="d${d === D.byDay.length ? " today" : ""}" style="background:${bg};color:${fg};border-radius:4px"><b style="font-size:8px">${d}</b></span>`
+        : `<span class="d${d === D.byDay.length ? " today" : ""}" style="background:${bg};color:${fg}"><b>${d}</b><span>${a > 0 ? compact(a) : "-"}</span></span>`;
+    }
+    return h;
+  }
+  $("calGrid").innerHTML = calCells(false);
+
+  // ── 카테고리 도넛 ──
+  {
+    const pos = D.byCategory.filter(c => c[1] > 0);
+    const head = pos.slice(0, 7), rest = pos.slice(7).reduce((t, c) => t + c[1], 0);
+    const slices = rest > 0 ? [...head, ["그 외", rest]] : head;
+    const sum = slices.reduce((t, c) => t + c[1], 0);
+    const colors = ["#1C5CAB", "#3F83D4", "#6FA8E8", "#1F9D55", "#B86E00", "#CC3B3B", "#7A5BC7", "var(--ink-3)"];
+    const W = 520, H = 250, cx = 118, cy = 122, R = 104, r = 66;
+    let a0 = -Math.PI / 2, paths = "", legend = "";
+    slices.forEach((c, i) => {
+      const a1 = a0 + (c[1] / sum) * Math.PI * 2, gap = 0.012;
+      const s = a0 + gap, e = a1 - gap, large = e - s > Math.PI ? 1 : 0;
+      const P = (ang, rad) => [cx + rad * Math.cos(ang), cy + rad * Math.sin(ang)].map(v => v.toFixed(1)).join(",");
+      paths += `<path d="M${P(s, R)} A${R},${R} 0 ${large} 1 ${P(e, R)} L${P(e, r)} A${r},${r} 0 ${large} 0 ${P(s, r)} Z" fill="${colors[i]}"/>`;
+      const ly = 26 + i * 27;
+      legend += `<rect x="262" y="${ly - 9}" width="10" height="10" rx="2" fill="${colors[i]}"/><text x="280" y="${ly}" style="fill:var(--ink-2);font-size:12.5px">${c[0]}</text><text x="${W - 4}" y="${ly}" text-anchor="end" style="fill:var(--ink);font-size:12.5px">${won(c[1])}</text>`;
+      a0 = a1;
+    });
+    $("catChart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="9월 카테고리 비율">${paths}
+      <text x="${cx}" y="${cy - 2}" text-anchor="middle" class="lbl-strong" style="font-size:20px">${compact(sum)}</text>
+      <text x="${cx}" y="${cy + 18}" text-anchor="middle">쓴 돈 합계</text>${legend}</svg>`;
+  }
+
+  // ── 고정비 표 ──
+  {
+    const match = { "월세": "집주인 이름(가림)", "관리비": "관리사무소 이름", "통신비": "SK텔레콤 · SKT", "핸드폰 요금 (카카오페이)": "에스케이텔레콤·카카오페이 + 6만–8만원", "IoT 자동이체": "ktIOT자동이체", "Railway 호스팅": "RAILWAY", "쿠팡 와우 멤버십": "와우 멤버십", "컬리멤버십": "컬리멤버십" };
+    $("fixedTable").innerHTML += D.fixed.map(([n, st, a]) => `<tr><td><b>${n}</b></td><td class="small">${match[n] ?? ""}</td><td class="r num">${won(a)} ${st === "paid" ? `<span class="tag good">완료</span>` : `<span class="tag">예정</span>`}</td></tr>`).join("");
+  }
+
+  // ── 월별 막대 ──
+  {
+    const m = D.monthlyTotals, full = m.slice(0, -1), avg = full.reduce((t, x) => t + x[1], 0) / full.length;
+    const W = 640, H = 330, padL = 8, padR = 56, padT = 18, padB = 26, bw = (W - padL - padR) / m.length;
+    const top = Math.max(...m.map(x => x[1]), D.projectedMonth) * 1.1;
+    const y = v => padT + (1 - v / top) * (H - padT - padB);
+    let bars = "";
+    m.forEach(([k, v], i) => {
+      const x0 = padL + i * bw + bw * 0.18, w = bw * 0.64, cur = i === m.length - 1;
+      if (cur) bars += `<rect x="${x0.toFixed(1)}" y="${y(D.projectedMonth).toFixed(1)}" width="${w.toFixed(1)}" height="${(y(v) - y(D.projectedMonth)).toFixed(1)}" rx="3" fill="none" stroke="var(--accent)" stroke-dasharray="3 2"/>`;
+      bars += `<rect x="${x0.toFixed(1)}" y="${y(v).toFixed(1)}" width="${w.toFixed(1)}" height="${(H - padB - y(v)).toFixed(1)}" rx="3" fill="${cur ? "var(--accent)" : "var(--ink-2)"}" fill-opacity="${cur ? 1 : .8}"/>`;
+      bars += `<text x="${(x0 + w / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${parseInt(k.slice(5), 10)}월</text>`;
+      if (v > 5000000) bars += `<text x="${(x0 + w / 2).toFixed(1)}" y="${(y(v) - 6).toFixed(1)}" text-anchor="middle" class="lbl-strong">${compact(v)}</text>`;
+    });
+    $("monChart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="2025년 10월부터 12개월 지출">
+      <line x1="${padL}" x2="${W - padR}" y1="${y(avg).toFixed(1)}" y2="${y(avg).toFixed(1)}" stroke="var(--ink-3)" stroke-dasharray="3 4"/>
+      <text x="${W - padR + 6}" y="${(y(avg) + 4).toFixed(1)}">평균 ${compact(avg)}</text>
+      ${bars}
+      <text x="${W - padR + 6}" y="${(y(D.projectedMonth) + 4).toFixed(1)}" style="fill:var(--accent)">예상 ${compact(D.projectedMonth)}</text>
+    </svg>`;
+  }
+
+  // ── 데이터 소스 비교 막대 (9/1–9/24) ──
+  {
+    const rows = [["CODEF (카드사 스크래핑)", 2004865, "var(--ink-3)"], ["뱅크샐러드 타입=지출 전체", 2323486, "var(--ink-2)"], ["뱅크샐러드 · 제외 규칙 적용", 2168586, "var(--accent)"]];
+    const W = 560, H = 210, max = 2500000;
+    const bar = rows.map(([n, v, c], i) => {
+      const y0 = 18 + i * 64, w = (v / max) * (W - 20);
+      return `<text x="0" y="${y0}" style="fill:var(--ink-2);font-size:12.5px">${n}</text>
+        <rect x="0" y="${y0 + 8}" width="${w.toFixed(1)}" height="22" rx="4" fill="${c}"/>
+        <text x="${(w + 8).toFixed(1)}" y="${y0 + 24}" class="lbl-strong">${won(v)}</text>`;
+    }).join("");
+    $("cmpChart").innerHTML = `<svg viewBox="0 0 ${W + 110} ${H}" role="img" aria-label="데이터 소스별 9월 합계">${bar}</svg>`;
+  }
+
+  // ── 넘기기 ──
+  const slides = [...document.querySelectorAll(".slide")];
+  let cur = 0;
+  const narrow = () => matchMedia("(max-width: 820px)").matches;
+  function show(i) {
+    cur = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach((s, k) => s.classList.toggle("active", k === cur));
+    $("count").textContent = `${cur + 1} / ${slides.length}`;
+    $("progress").style.width = `${((cur + 1) / slides.length) * 100}%`;
+    try { history.replaceState(null, "", `#s${cur + 1}`); } catch (e) {}
+  }
+  function fit() {
+    const deck = $("deck");
+    if (narrow()) { deck.style.transform = "none"; return; }
+    const s = Math.min((innerWidth - 48) / 1280, (innerHeight - 90) / 720);
+    deck.style.transform = `scale(${Math.max(0.3, s)})`;
+  }
+  $("prev").onclick = () => show(cur - 1);
+  $("next").onclick = () => show(cur + 1);
+  addEventListener("keydown", e => {
+    if (narrow()) return;
+    if (["ArrowRight", "PageDown", " "].includes(e.key)) { e.preventDefault(); show(cur + 1); }
+    if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); show(cur - 1); }
+    if (e.key === "Home") show(0);
+    if (e.key === "End") show(slides.length - 1);
+  });
+  let tx = null;
+  $("stage").addEventListener("touchstart", e => { tx = e.touches[0].clientX; }, { passive: true });
+  $("stage").addEventListener("touchend", e => {
+    if (tx == null || narrow()) return;
+    const dx = e.changedTouches[0].clientX - tx; tx = null;
+    if (Math.abs(dx) > 50) show(cur + (dx < 0 ? 1 : -1));
+  });
+  $("theme").onclick = () => {
+    const root = document.documentElement;
+    const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+  };
+  addEventListener("resize", fit);
+  const start = parseInt((location.hash.match(/^#s(\d+)$/) || [])[1] || "1", 10) - 1;
+  show(Number.isFinite(start) ? start : 0);
+  fit();
+})();
+</script>

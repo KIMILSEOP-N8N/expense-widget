@@ -10,7 +10,7 @@
  *   지출이 아닌 결제(내 다른 계좌로 옮긴 돈, 빌려준 돈 등)를 사용자가 직접 뺀다(aggregate.js matchExcluded).
  *   2026-11-25 사용자: "애매한 건들이 있어서 지출 내역에서 지출로 안 잡을 수 있도록 수동으로 뺄 수 있는 기능".
  *
- * - 카테고리 바꾸기: {"type":"category","merchant":"헨지스에너지","category":"주유","on":true|false}
+ * - 카테고리 바꾸기: {"type":"category","merchant":"헨지스에너지","category":"주유","tx":{date,amount},"on":true|false}
  *   가게 이름(merchantKey가 같은 결제)으로 기억해 이번 달·지난 달·앞으로 모두 그 카테고리로(aggregate.js).
  *   2026-11-26 사용자: "카테고리 직접 바꾸기".
  *
@@ -114,7 +114,11 @@ export function applyMark(ledger, body, now = new Date()) {
     const key = merchantKey(merchant);
     if (!key) return { error: '가게 이름이 비어 있습니다' };
     const rules = ledger.categoryRules || [];
-    const idx = rules.findIndex((r) => merchantKey(r.merchant) === key);
+    // 바꾼 그 결제(금액·날짜)도 같이 기억 — 문자 줄이 뱅크샐러드 행(다른 가게 이름)으로 바뀌어도 그 결제는 그 카테고리로
+    const t = body.tx && typeof body.tx === 'object' && isYmd(body.tx.date) && isSignedAmount(body.tx.amount) ? { date: body.tx.date, amount: body.tx.amount } : null;
+    const sameTx = (x) => t && x.amount === t.amount && Math.abs(Date.parse(x.date) - Date.parse(t.date)) <= 86400000;
+    let idx = rules.findIndex((r) => merchantKey(r.merchant) === key);
+    if (idx < 0 && t) idx = rules.findIndex((r) => (r.tx ?? []).some(sameTx));
     if (!body.on) {
       if (idx >= 0) rules.splice(idx, 1);
       ledger.categoryRules = rules;
@@ -122,9 +126,10 @@ export function applyMark(ledger, body, now = new Date()) {
     }
     const category = typeof body.category === 'string' ? body.category.normalize('NFKC').trim() : '';
     if (!CATEGORY_OPTIONS.includes(category)) return { error: '고를 수 없는 카테고리예요' };
-    if (idx >= 0) rules[idx] = { ...rules[idx], category, addedAt: now.toISOString() };
+    const keepTx = (list) => [...(list ?? []).filter((x) => !sameTx(x)), ...(t ? [t] : [])].slice(-20);
+    if (idx >= 0) rules[idx] = { ...rules[idx], category, tx: keepTx(rules[idx].tx), addedAt: now.toISOString() };
     else if (rules.length >= CATEGORY_RULES_MAX) return { error: `카테고리 바꾸기는 ${CATEGORY_RULES_MAX}곳까지예요` };
-    else rules.push({ merchant, category, addedAt: now.toISOString() });
+    else rules.push({ merchant, category, tx: keepTx([]), addedAt: now.toISOString() });
     ledger.categoryRules = rules;
     return { ok: true };
   }

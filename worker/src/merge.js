@@ -12,6 +12,7 @@
  */
 
 import { buildSummary, budgetFor, monthKey, monthEnd, prevMonthKey } from './aggregate.js';
+import { parseSms, isMaskedName } from './sms.js';
 
 const DAY = 86400000;
 const dayNum = (ymd) => Date.parse(`${ymd}T00:00:00Z`) / DAY;
@@ -184,7 +185,34 @@ function nextMonthKey(month) {
  * month("2026-07")를 주면 그 달 전체 요약(pastMonth: true) — 그 달이 끝난 시점으로 계산한다.
  * 요약엔 월별 합계(monthlyTotals)와 보는 달의 지난달 날짜별 금액(lastMonthByDay, 그래프 비교선)이 같이 붙는다.
  */
-export function summarizeLedger(ledger, { budget = 0, now = new Date(), month = null } = {}) {
+/**
+ * 데이터 점검(2026-11-26 사용자 "자잘한 오류·정합성 불일치 위험 검토" → 조용히 틀어지는 것을 알아채게).
+ * - lostSms: 문자 수집함에선 규칙으로 읽혔는데 기록에 없는 문자 — 불러오기·표시 저장과 동시에 돌아 서로 덮어쓴 경우
+ * - oddMerchants: 최근 35일 문자 중 가게 이름이 카드 주인 이름("김*섭")·"가맹점 미상"인 것 — 카드사 문자 양식이 또 바뀐 신호
+ * 앱이 메인 화면에 한 줄로 띄운다(Summary.health). 수집함(sd.smsInbox)이 있을 때만.
+ */
+export function checkHealth(ledger, inbox = [], now = new Date()) {
+  const keepFrom = new Date(now.getTime() - 70 * DAY).toISOString().slice(0, 10);
+  const recentFrom = new Date(now.getTime() - 35 * DAY).toISOString().slice(0, 10);
+  const lostSms = [];
+  for (const m of inbox) {
+    if (!m || typeof m.text !== 'string' || !/^(parsed|deposit)$/.test(String(m.result))) continue;
+    const r = parseSms(m.text.replace('[테스트]', ''), { receivedAt: new Date(m.receivedAt) });
+    if (!r.record || r.record.date < keepFrom || r.record.estimated) continue;
+    const pool = r.kind === 'deposit' ? (ledger.smsDeposits || []) : (ledger.smsRecords || []);
+    if (!pool.some((s) => s.date === r.record.date && s.time === r.record.time && s.amount === r.record.amount)) {
+      lostSms.push({ date: r.record.date, time: r.record.time, amount: r.record.amount });
+    }
+  }
+  const oddMerchants = (ledger.smsRecords || []).filter((s) => s.date >= recentFrom && s.kind === 'card'
+    && (isMaskedName(s.merchant) || s.merchant === '가맹점 미상')).length;
+  const issues = [];
+  if (lostSms.length) issues.push(`기록에 없는 결제 문자 ${lostSms.length}건`);
+  if (oddMerchants) issues.push(`가게 이름을 못 읽은 문자 ${oddMerchants}건`);
+  return { lostSms, oddMerchants, issues };
+}
+
+export function summarizeLedger(ledger, { budget = 0, now = new Date(), month = null, inbox = null } = {}) {
   const sms = ledger.smsRecords || [];
   const coverage = coverageOf(ledger);
   const merged = mergeLedger({ banksalad: ledger.records || [], sms, coverage, transfersOut: ledger.transfersOut || [], cardBills: ledger.cardBills || [] });
@@ -218,5 +246,6 @@ export function summarizeLedger(ledger, { budget = 0, now = new Date(), month = 
   ];
   summary.hasSourceError = false;
   summary.stale = ageDays > 7; // 문자가 매일 채워주므로, 뱅크샐러드 내보내기가 일주일 넘게 없을 때만 ⚠
+  if (inbox) summary.health = checkHealth(ledger, inbox, now);
   return summary;
 }

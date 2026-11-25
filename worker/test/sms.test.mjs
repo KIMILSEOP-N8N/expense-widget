@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseSms, recoverFromInbox } from '../src/sms.js';
-import { mergeLedger, summarizeLedger, coverageOf, addCoverage } from '../src/merge.js';
+import { mergeLedger, summarizeLedger, coverageOf, addCoverage, checkHealth } from '../src/merge.js';
 import { normalizeBanksaladRows } from '../src/banksalad.js';
 
 const at = new Date('2026-09-24T12:40:00+09:00');
@@ -317,4 +317,16 @@ test('수집함 다시 읽기: 이미 읽은 카드 문자도 돌려줘서, "김
   const inbox = [{ id: 'd', receivedAt: '2026-11-23T03:19:00Z', text: '[Web발신]\n현대 네이버 승인\n김*섭\n4,900원 일시불\n11/23 12:19\n배스킨라빈스', result: 'parsed' }];
   const { parsed } = recoverFromInbox(inbox);
   assert.deepEqual(parsed.map((p) => [p.date, p.time, p.amount, p.merchant]), [['2026-11-23', '12:19', 4900, '배스킨라빈스']]);
+});
+
+test('점검: 수집함에선 읽혔는데 기록에 없는 문자, 가게 이름을 못 읽은 문자를 알려준다', () => {
+  const text = '[Web발신]\n현대 네이버 승인\n김*섭\n4,900원 일시불\n11/23 12:19\n배스킨라빈스';
+  const inbox = [{ receivedAt: '2026-11-23T03:19:00Z', text, result: 'parsed' }];
+  const now = new Date('2026-11-26T12:00:00+09:00');
+  const lost = checkHealth({ smsRecords: [] }, inbox, now);
+  assert.deepEqual(lost.lostSms, [{ date: '2026-11-23', time: '12:19', amount: 4900 }]);
+  const ok = checkHealth({ smsRecords: [{ date: '2026-11-23', time: '12:19', amount: 4900, merchant: '배스킨라빈스', kind: 'card' }] }, inbox, now);
+  assert.deepEqual(ok.issues, []);
+  const odd = checkHealth({ smsRecords: [{ date: '2026-11-23', time: '12:19', amount: 4900, merchant: '김*섭', kind: 'card' }] }, inbox, now);
+  assert.deepEqual(odd.issues, ['가게 이름을 못 읽은 문자 1건']);
 });

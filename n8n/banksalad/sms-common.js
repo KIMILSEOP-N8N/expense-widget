@@ -74,7 +74,7 @@ function smsContext(helpers, dryRun) {
       if (!bills.some((x) => x.date === b.date && x.amount === b.amount)) bills.push(b);
       ledger.cardBills = bills;
       sd.ledger = ledger;
-      sd.cachedSummary = summarizeLedger(ledger, { budget });
+      sd.cachedSummary = summarizeLedger(ledger, { budget, inbox: sd.smsInbox || [] });
       return { status: 200, body: { ok: true, parsed: true, cardBill: true, amount: b.amount } };
     }
     if (result.kind === 'deposit') {
@@ -84,7 +84,7 @@ function smsContext(helpers, dryRun) {
       if (!deps.some((x) => key(x) === key(d))) deps.push(d);
       ledger.smsDeposits = deps;
       sd.ledger = ledger;
-      sd.cachedSummary = summarizeLedger(ledger, { budget });
+      sd.cachedSummary = summarizeLedger(ledger, { budget, inbox: sd.smsInbox || [] });
       return { status: 200, body: { ok: true, parsed: true, deposit: true, amount: d.amount, merchant: d.merchant } };
     }
     if (result.kind !== 'record') return { status: 200, body: { ok: true, parsed: false, reason: result.reason } };
@@ -93,7 +93,7 @@ function smsContext(helpers, dryRun) {
     if (!sms.some((x) => key(x) === key(r))) sms.push(r);
     ledger.smsRecords = sms;
     sd.ledger = ledger;
-    const summary = summarizeLedger(ledger, { budget });
+    const summary = summarizeLedger(ledger, { budget, inbox: sd.smsInbox || [] });
     sd.cachedSummary = summary;
     return { status: 200, body: { ok: true, parsed: true, ai: !!r.aiParsed, amount: r.amount, merchant: r.merchant, source: r.source, total: summary.total } };
   }

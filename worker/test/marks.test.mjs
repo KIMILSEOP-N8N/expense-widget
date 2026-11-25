@@ -256,3 +256,22 @@ test('summarizeLedger: 원장의 카테고리 규칙이 지난 달 요약에도 
   const s = summarizeLedger(ledger, { now, month: '2026-08' });
   assert.equal(s.transactions[0].category, '생활');
 });
+
+// ── 2026-11-26 점검 반영 ──
+test('고정비: 결제 한 건은 한 항목에만 — 정해 둔 휴대폰 요금이 잡은 결제를 직접 추가한 같은 가게 규칙이 또 잡지 않는다', () => {
+  const phone = spend({ merchant: '에스케이텔레콤 (주)', amount: 51000, source: '카카오페이 간편결제', kind: 'pay', category: '통신' });
+  const s = buildSummary([phone], { now, fixedRules: [{ merchant: '에스케이텔레콤 (주)', amount: 69000 }] });
+  const hits = s.fixedExpenses.filter((f) => f.status === 'paid' && f.amount === 51000);
+  assert.deepEqual(hits.map((f) => f.name), ['핸드폰 요금 (카카오페이)']);
+  assert.equal(s.fixedExpenses.find((f) => f.manual).status, 'pending');
+});
+
+test('카테고리 바꾸기: 바꾼 그 결제는 가게 이름이 다른 뱅크샐러드 행(금액 같고 ±1일)으로 바뀌어도 그 카테고리', () => {
+  const ledger = {};
+  applyMark(ledger, { type: 'category', merchant: '아이파킹주식회사', category: '교통', tx: { date: '2026-09-20', amount: 11700 }, on: true }, now);
+  const s = buildSummary([spend({ merchant: 'KCP_결제', amount: 11700, date: '2026-09-21', category: '기타' }), spend({ merchant: 'KCP_결제', amount: 3000, time: '11:00' })], { now, categoryRules: ledger.categoryRules });
+  assert.deepEqual(s.transactions.map((t) => [t.amount, t.category, !!t.categoryByUser]), [[11700, '교통', true], [3000, '식비', false]]);
+  // 뱅크샐러드 행에서 「원래 카테고리로」 — 이름이 달라도 그 결제로 규칙을 찾아 푼다
+  applyMark(ledger, { type: 'category', merchant: 'KCP_결제', tx: { date: '2026-09-21', amount: 11700 }, on: false }, now);
+  assert.equal(ledger.categoryRules.length, 0);
+});

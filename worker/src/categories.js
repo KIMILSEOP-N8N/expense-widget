@@ -128,7 +128,9 @@ export const FIXED_EXPENSES = [
   { name: '관리비', keywords: ['유탑트윈팰리스'], expectedAmount: 115000 },
   { name: '통신비', keywords: ['SK텔레콤', 'SKT'], expectedAmount: 23100 },
   // 뱅크샐러드에선 카카오페이 간편결제 "에스케이텔레콤 (주)" 69,000원으로 보인다(계좌 출금은 64,290원 — 할인·포인트 차이).
-  { name: '핸드폰 요금 (카카오페이)', keywords: ['에스케이텔레콤', '카카오페이'], expectedAmount: 69000, amountMin: 60000, amountMax: 80000 },
+  // 2026-11-26: 요금이 51,000~69,000원으로 바뀌어 6만~8만원 범위로는 안 잡혔다 → 범위 대신 '에스케이텔레콤'(카카오페이 간편결제의 가게 이름)으로만.
+  // 계좌의 '카카오페이' 출금은 충전이라 이제 지출로 안 센다(merge.js) — 키워드에서 뺐다.
+  { name: '핸드폰 요금 (카카오페이)', keywords: ['에스케이텔레콤'], expectedAmount: 69000 },
   { name: 'IoT 자동이체', keywords: ['ktIOT자동이체'], expectedAmount: 5500 },
   { name: 'Railway 호스팅', keywords: ['RAILWAY'], expectedAmount: 9274 },
   { name: '쿠팡 와우 멤버십', keywords: ['와우 멤버십', '와우멤버십'], expectedAmount: 7890 },

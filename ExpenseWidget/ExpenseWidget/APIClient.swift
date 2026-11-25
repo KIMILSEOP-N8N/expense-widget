@@ -92,8 +92,9 @@ struct APIClient {
     }
 
     /// 카테고리 바꾸기/원래대로(category가 nil) — 가게 이름으로 기억해 지난 달·앞으로도 그 카테고리로.
-    func setCategory(merchant: String, category: String?) async throws -> Summary {
-        var body: [String: Any] = ["type": "category", "merchant": merchant, "on": category != nil]
+    func setCategory(_ tx: Transaction, category: String?) async throws -> Summary {
+        // 그 결제(금액·날짜)도 같이 보내서, 뱅크샐러드 행(다른 가게 이름)으로 바뀌어도 그 결제는 그 카테고리로
+        var body: [String: Any] = ["type": "category", "merchant": tx.merchant, "tx": ["date": tx.date, "amount": tx.amount], "on": category != nil]
         if let category { body["category"] = category }
         return try await postMark(body)
     }

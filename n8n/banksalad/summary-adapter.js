@@ -13,5 +13,5 @@ if (month) {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return [{ json: { status: 400, body: { error: 'month는 2026-07 같은 형식이어야 합니다' } } }];
   if (!coveredMonths(ledger).includes(month)) return [{ json: { status: 404, body: { error: `${month} 데이터가 없어요` } } }];
 }
-const summary = summarizeLedger(ledger, { budget: budgetFor(ledger.budgetConfig ?? {}), month: month || null });
+const summary = summarizeLedger(ledger, { budget: budgetFor(ledger.budgetConfig ?? {}), month: month || null, inbox: sd.smsInbox || [] });
 return [{ json: { status: 200, body: summary } }];

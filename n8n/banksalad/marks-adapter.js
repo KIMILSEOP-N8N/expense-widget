@@ -13,6 +13,6 @@ const res = applyMark(ledger, body);
 if (res.error) return [{ json: { status: 400, body: { ok: false, error: res.error } } }];
 sd.ledger = ledger;
 
-const summary = summarizeLedger(ledger, { budget: budgetFor(ledger.budgetConfig ?? {}) });
+const summary = summarizeLedger(ledger, { budget: budgetFor(ledger.budgetConfig ?? {}), inbox: sd.smsInbox || [] });
 sd.cachedSummary = summary;
 return [{ json: { status: 200, body: summary } }];

@@ -192,13 +192,21 @@ export function buildSummary(records, opts = {}) {
   // 중복 제거: 같은 날짜+시각+금액+가맹점이면 한 건으로 봅니다
   // 「카테고리 바꾸기」로 사용자가 정한 카테고리 — 가게 이름이 같으면(merchantKey) 규칙·뱅크샐러드 분류보다 먼저
   const userCategory = new Map((opts.categoryRules ?? []).map((r) => [merchantKey(r.merchant), r.category]));
+  // 이름이 달라도 바꾼 그 결제 자체(금액 같고 ±1일)는 그 카테고리로 — 문자로 바꿔 둔 줄이 뱅크샐러드 행(다른 가게 이름)으로
+  // 바뀌어도 풀리지 않게(문자 "아이파킹주식회사" ↔ 뱅크샐러드 "KCP_결제" 같은 경우, 2026-11-26 점검)
+  const occurrences = (opts.categoryRules ?? []).flatMap((r) => (r.tx ?? []).map((t) => ({ ...t, category: r.category })));
+  const categoryByOccurrence = (rec) => occurrences.find((t) => t.amount === rec.amount && dayDiff(t.date, rec.date) <= 1)?.category;
   const seen = new Set();
   const deduped = [];
   for (const r of inRange) {
-    const key = `${r.date}|${r.time}|${r.amount}|${r.merchant}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const mine = userCategory.get(merchantKey(r.merchant));
+    // 같은 문자가 두 번 들어온 것만 한 건으로 — 뱅크샐러드 기록은 같은 시각·금액·가게라도 진짜 두 번 결제일 수 있다
+    // (2026-05-16 19:18 6,500원 두 줄이 하나로 합쳐져 덜 셌던 것, 2026-11-26 점검)
+    if (r.origin === 'sms') {
+      const key = `${r.date}|${r.time}|${r.amount}|${r.merchant}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    const mine = userCategory.get(merchantKey(r.merchant)) ?? categoryByOccurrence(r);
     deduped.push(mine ? { ...r, category: mine, categoryByUser: true } : { ...r, category: r.category ?? categorize(r.merchant) });
   }
   // 「지출에서 빼기」로 사용자가 뺀 결제 — 합계·카테고리·캘린더·고정비 어디에도 안 세고, 앱이 되돌릴 수 있게 따로 목록으로
@@ -293,10 +301,14 @@ export function buildSummary(records, opts = {}) {
   };
   const prev = previousMonthRange(now);
   const lastMonth = records.filter((r) => r.date >= prev.startYmd && r.date <= prev.endYmd);
+  // 결제 한 건은 고정비 한 항목에만 — 정해 둔 고정비와 직접 추가한 고정비가 같은 결제를 같이 잡아 두 번 세던 것(2026-11-26 점검:
+  // 에스케이텔레콤 69,000원이 「핸드폰 요금」과 「에스케이텔레콤 (주)」 둘 다로 잡힘)
+  const claimed = new Set();
+  const claim = (r) => { if (r) claimed.add(r); return r; };
   const presetFixed = FIXED_EXPENSES.map((f) => {
-    const match = unique.find(fixedHit(f));
+    const match = claim(unique.find((r) => !claimed.has(r) && fixedHit(f)(r)));
     if (match) return { name: f.name, status: 'paid', amount: match.amount, date: match.date, isEstimated: false, merchant: match.merchant };
-    const last = lastMonth.filter(fixedHit(f)).sort((a, b) => b.date.localeCompare(a.date))[0];
+    const last = claim(lastMonth.filter((r) => !claimed.has(r) && fixedHit(f)(r)).sort((a, b) => b.date.localeCompare(a.date))[0]);
     return {
       name: f.name,
       status: 'pending',
@@ -310,9 +322,9 @@ export function buildSummary(records, opts = {}) {
   // 같은 가게에서 한 달에 여러 번 결제했으면 고를 때 금액과 가장 가까운 것 하나.
   const manualFixed = (opts.fixedRules ?? []).map((rule) => {
     const key = merchantKey(rule.merchant);
-    const closest = (list) => list
-      .filter((r) => r.amount > 0 && merchantKey(r.merchant) === key)
-      .sort((a, b) => Math.abs(a.amount - rule.amount) - Math.abs(b.amount - rule.amount))[0];
+    const closest = (list) => claim(list
+      .filter((r) => !claimed.has(r) && r.amount > 0 && merchantKey(r.merchant) === key)
+      .sort((a, b) => Math.abs(a.amount - rule.amount) - Math.abs(b.amount - rule.amount))[0]);
     const match = closest(unique);
     if (match) return { name: rule.merchant, status: 'paid', amount: match.amount, date: match.date, isEstimated: false, merchant: match.merchant, manual: true };
     const last = closest(lastMonth);

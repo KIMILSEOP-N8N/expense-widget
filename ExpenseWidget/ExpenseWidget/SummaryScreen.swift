@@ -31,6 +31,11 @@ struct SummaryScreen: View {
                          importNotice: model.importNotice,
                          onImport: isPlaceholder ? nil : { Task { await model.importBanksalad() } },
                          onSetBudget: isPlaceholder ? nil : onSetBudget)
+                // 서버 데이터 점검에서 걸린 것(기록에 없는 결제 문자 등) — 이번 달 화면에서만
+                if !isPlaceholder, model.viewMonth == nil, !summary.healthIssues.isEmpty {
+                    WarningBox(text: "점검: " + summary.healthIssues.joined(separator: " · "),
+                               systemImage: "stethoscope")
+                }
                 if let errorText = model.errorText, !isPlaceholder {
                     WarningBox(text: "새로 불러오지 못해 마지막으로 받은 내용을 보여주고 있어요. \(errorText)",
                                systemImage: "exclamationmark.icloud")

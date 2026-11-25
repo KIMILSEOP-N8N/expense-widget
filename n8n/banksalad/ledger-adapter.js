@@ -64,7 +64,7 @@ ledger.budget = budgetFor(ledger.budgetConfig);
 ledger.updatedAt = new Date().toISOString();
 sd.ledger = ledger;
 
-const summary = summarizeLedger(ledger, { budget: ledger.budget });
+const summary = summarizeLedger(ledger, { budget: ledger.budget, inbox: sd.smsInbox || [] });
 sd.cachedSummary = summary;
 
 // 앱 버튼(불러오기 웹훅)으로 시작했을 때만 다음 IF가 응답 노드로 보낸다(정기 실행이면 응답할 곳이 없음)

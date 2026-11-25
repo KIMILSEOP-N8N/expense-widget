@@ -78,6 +78,12 @@ nonisolated struct Summary: Codable, Equatable {
     var excludedTotal: Int?
     /// 「카테고리 바꾸기」에서 고를 수 있는 카테고리(서버 categories.js CATEGORY_OPTIONS). 옛 서버엔 없어서 nil이면 메뉴를 숨긴다.
     var categoryOptions: [String]?
+    /// 서버 데이터 점검(merge.js checkHealth) — 기록에 없는 결제 문자, 가게 이름을 못 읽은 문자 등. 비어 있으면 문제 없음.
+    var health: Health?
+    struct Health: Codable, Equatable {
+        var issues: [String]?
+    }
+    var healthIssues: [String] { health?.issues ?? [] }
 
     /// 서버가 붙여주지 않는 필드가 생겨도 앱이 죽지 않도록 기본값을 둡니다.
     init(from decoder: Decoder) throws {
@@ -121,6 +127,7 @@ nonisolated struct Summary: Codable, Equatable {
         excluded = rawExcluded.flatMap { $0 }.map { Transaction.numbered($0) }
         excludedTotal = try? c.decodeIfPresent(Int.self, forKey: .excludedTotal)
         categoryOptions = try? c.decodeIfPresent([String].self, forKey: .categoryOptions)
+        health = try? c.decodeIfPresent(Health.self, forKey: .health)
     }
 
     /// 위젯에 ⚠를 띄워야 하는 데이터 상태 — 뱅크샐러드 내보내기가 오래됐거나(stale) 일부 출처를 못 읽음.
@@ -175,6 +182,7 @@ nonisolated struct Summary: Codable, Equatable {
         excluded = nil
         excludedTotal = nil
         categoryOptions = nil
+        health = nil
     }
 
     /// 이번 달 몇 번째 날인지 (예산 페이스 계산용)

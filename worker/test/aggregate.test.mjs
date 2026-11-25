@@ -103,11 +103,14 @@ test('buildSummary: 이번 달 밖의 건은 제외', () => {
   assert.equal(s.total, 1000);
 });
 
-test('buildSummary: 완전히 같은 거래는 한 건으로', () => {
+test('buildSummary: 완전히 같은 문자는 한 건으로, 뱅크샐러드의 같은 줄 두 개는 두 번 결제로 (2026-11-26)', () => {
   const dup = { date: '2026-08-05', time: '10:00', amount: 1000, merchant: '중복', source: 'A', kind: 'card' };
-  const s = buildSummary([dup, { ...dup }], { now: NOW });
-  assert.equal(s.total, 1000);
-  assert.equal(s.transactionCount, 1);
+  const sms = buildSummary([{ ...dup, origin: 'sms' }, { ...dup, origin: 'sms' }], { now: NOW });
+  assert.equal(sms.total, 1000);
+  assert.equal(sms.transactionCount, 1);
+  const bs = buildSummary([dup, { ...dup }], { now: NOW });
+  assert.equal(bs.total, 2000);
+  assert.equal(bs.transactionCount, 2);
 });
 
 test('buildSummary: transactions는 이번 달 전체(최신순), recent는 그 앞 20건', () => {

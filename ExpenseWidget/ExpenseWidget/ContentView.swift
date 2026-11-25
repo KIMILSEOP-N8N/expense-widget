@@ -133,7 +133,7 @@ final class ExpenseViewModel: ObservableObject {
     /// 카테고리 바꾸기(nil = 원래 카테고리로) — 실패하면 화면 위 오류 줄로
     func setCategory(_ tx: Transaction, to category: String?) async {
         do {
-            try await saveMark { try await APIClient.shared.setCategory(merchant: tx.merchant, category: category) }
+            try await saveMark { try await APIClient.shared.setCategory(tx, category: category) }
         } catch {
             errorText = (error as? APIError)?.errorDescription ?? error.localizedDescription
         }

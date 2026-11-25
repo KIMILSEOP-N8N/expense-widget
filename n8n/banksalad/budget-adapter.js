@@ -13,6 +13,6 @@ ledger.budgetConfig = budgetConfig;
 ledger.budget = budgetFor(budgetConfig);
 sd.ledger = ledger;
 
-const summary = summarizeLedger(ledger, { budget: ledger.budget });
+const summary = summarizeLedger(ledger, { budget: ledger.budget, inbox: sd.smsInbox || [] });
 sd.cachedSummary = summary;
 return [{ json: { status: 200, body: summary } }];

@@ -1,5 +1,5 @@
 #!/bin/bash
-# 지출 기록 백업을 매일 21:00에 돌리는 LaunchAgent 설치(다시 실행하면 스크립트·설정을 새로 덮어쓴다).
+# 지출 기록 백업을 매일 21:00(+ 로그인할 때 한 번)에 돌리는 LaunchAgent 설치(다시 실행하면 스크립트·설정을 새로 덮어쓴다).
 # 바탕화면(iCloud) 폴더는 백그라운드 작업이 못 읽을 수 있어서 실행용 사본을 ~/.local/share/expense-backup에 둔다.
 # 지우려면: launchctl bootout gui/$(id -u)/com.kimilseop.expense-backup && rm ~/Library/LaunchAgents/com.kimilseop.expense-backup.plist
 set -euo pipefail
@@ -17,6 +17,7 @@ cat > "$PLIST" <<EOF
   <key>Label</key><string>$LABEL</string>
   <key>ProgramArguments</key>
   <array><string>/usr/bin/python3</string><string>$DEST/backup_ledger.py</string></array>
+  <key>RunAtLoad</key><true/>
   <key>StartCalendarInterval</key>
   <dict><key>Hour</key><integer>21</integer><key>Minute</key><integer>0</integer></dict>
   <key>EnvironmentVariables</key>

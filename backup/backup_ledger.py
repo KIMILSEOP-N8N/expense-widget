@@ -8,6 +8,7 @@ n8n 서버 안에만 있어서, 서버 데이터가 날아가면 앱에서 직�
 - 백업 저장소: ~/expense-widget-backup (GitHub 비공개 KIMILSEOP-N8N/expense-widget-backup). 바뀐 게 있을 때만 커밋·푸시.
 - 매일 21:00 LaunchAgent(com.kimilseop.expense-backup)가 돌린다. 맥이 꺼져 있었으면 다음에 깰 때 돈다.
 - 실거래 내역·계좌번호 같은 개인정보가 들어 있다 — 저장소를 공개로 바꾸지 말 것.
+- 실패하면 맥 알림을 띄우고, 로그인(맥을 켤 때)에도 한 번 돌아 마지막 성공이 3일 넘었으면 알린다(2026-11-26 "백업 실패해도 알 수 없음").
 
 실행: python3 backup/backup_ledger.py      (손으로 한 번 돌려도 된다)
 """
@@ -24,6 +25,14 @@ REPO = Path.home() / "expense-widget-backup"
 KST = timezone(timedelta(hours=9))
 # 백업할 것: 원장(지출·입금·표시·규칙·예산)과 문자 수집함. 다시 계산되는 요약 캐시·환율 캐시는 뺀다.
 KEEP = ["ledger", "smsInbox"]
+LAST_OK = Path.home() / ".local/share/expense-backup/last_success"
+STALE_DAYS = 3
+
+
+def notify(text: str):
+    """맥 알림센터에 한 줄(실패해도 백업 동작엔 영향 없음)"""
+    script = f'display notification {json.dumps(text, ensure_ascii=False)} with title "지출 위젯 백업"'
+    subprocess.run(["osascript", "-e", script], capture_output=True)
 
 
 def admin_key() -> str:
@@ -69,4 +78,16 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+        LAST_OK.parent.mkdir(parents=True, exist_ok=True)
+        LAST_OK.write_text(datetime.now(KST).isoformat())
+    except BaseException as e:  # sys.exit 포함
+        if isinstance(e, SystemExit) and not e.code:
+            raise
+        notify(f"백업 실패: {str(e)[:120]}")
+        if LAST_OK.exists():
+            days = (datetime.now(KST) - datetime.fromisoformat(LAST_OK.read_text().strip())).days
+            if days >= STALE_DAYS:
+                notify(f"마지막 백업이 {days}일 전이에요")
+        raise

@@ -13,6 +13,7 @@
 
 import { buildSummary, budgetFor, monthKey, monthEnd, prevMonthKey } from './aggregate.js';
 import { parseSms, isMaskedName } from './sms.js';
+import { buildPlan } from './plan.js';
 
 const DAY = 86400000;
 const dayNum = (ymd) => Date.parse(`${ymd}T00:00:00Z`) / DAY;
@@ -236,6 +237,15 @@ export function summarizeLedger(ledger, { budget = 0, now = new Date(), month = 
   const prev = prevMonthKey(shown);
   summary.lastMonthByDay = months.includes(prev) ? monthSummary(prev).byDay : [];
   if (past) summary.pastMonth = true;
+  // 「이번 달 계획」 — 이번 달 요약에만. 계획 계산이 실패해도 요약은 그대로 나가게
+  if (!past) {
+    try {
+      const history = months.filter((m) => m !== cur).map((m) => ({ month: m, summary: monthSummary(m) }));
+      summary.plan = buildPlan({ current: summary, history, now });
+    } catch (e) {
+      summary.plan = null;
+    }
+  }
   const smsUsed = merged.filter((r) => r.origin === 'sms').length;
   const ageDays = ledger.exportedAt ? (now.getTime() - Date.parse(ledger.exportedAt)) / DAY : Infinity;
   summary.dataSource = 'banksalad+sms';

@@ -159,7 +159,8 @@ struct ContentView: View {
     enum Sheet: String, Identifiable {
         /// budget = 설정 화면을 예산 칸에 커서를 둔 채로 연다(요약 카드의 「이번 달 예산 설정」)
         /// months = 월별 지출(요약 카드의 기간 태그 ▾)
-        case categories, deposits, fixed, settings, budget, months
+        /// plan = 이번 달 계획(오른쪽 위 📅)
+        case categories, deposits, fixed, settings, budget, months, plan
         var id: String { rawValue }
     }
 
@@ -169,6 +170,8 @@ struct ContentView: View {
         return "\(m)월 지출"
     }
 
+    /// 서버가 이번 달 계획을 보낼 때만(옛 서버·지난 달 보기면 숨김)
+    private var hasPlan: Bool { model.summary?.plan != nil }
     private var hasFixedExpenses: Bool { !(model.summary?.fixedExpenses ?? []).isEmpty }
     private var hasCategories: Bool { !(model.summary?.byCategory ?? []).isEmpty }
     /// 서버가 받은 돈 목록을 보내줄 때만(옛 서버면 숨김)
@@ -180,6 +183,13 @@ struct ContentView: View {
                 .navigationTitle(navTitle)
                 .toolbar {
                     ToolbarItemGroup(placement: .topBarTrailing) {
+                        if hasPlan, model.viewMonth == nil {
+                            Button { open(.plan) } label: {
+                                Image(systemName: "calendar.badge.clock")
+                                    .symbolEffect(.bounce, value: taps[.plan, default: 0])
+                            }
+                            .accessibilityLabel("이번 달 계획")
+                        }
                         if hasCategories {
                             Button { open(.categories) } label: {
                                 Image(systemName: "chart.pie")
@@ -215,6 +225,8 @@ struct ContentView: View {
                             if let summary = model.displayed { CategoryScreen(summary: summary) }
                         case .months:
                             MonthsScreen(model: model)
+                        case .plan:
+                            if let plan = model.summary?.plan { PlanScreen(plan: plan) }
                         case .deposits:
                             DepositsScreen(model: model)
                         case .fixed:

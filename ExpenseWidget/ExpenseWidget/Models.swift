@@ -84,6 +84,8 @@ nonisolated struct Summary: Codable, Equatable {
         var issues: [String]?
     }
     var healthIssues: [String] { health?.issues ?? [] }
+    /// 「이번 달 계획」(서버 plan.js) — 이번 달 요약에만, 옛 서버엔 없음
+    var plan: MonthPlan?
 
     /// 서버가 붙여주지 않는 필드가 생겨도 앱이 죽지 않도록 기본값을 둡니다.
     init(from decoder: Decoder) throws {
@@ -128,6 +130,7 @@ nonisolated struct Summary: Codable, Equatable {
         excludedTotal = try? c.decodeIfPresent(Int.self, forKey: .excludedTotal)
         categoryOptions = try? c.decodeIfPresent([String].self, forKey: .categoryOptions)
         health = try? c.decodeIfPresent(Health.self, forKey: .health)
+        plan = try? c.decodeIfPresent(MonthPlan.self, forKey: .plan)
     }
 
     /// 위젯에 ⚠를 띄워야 하는 데이터 상태 — 뱅크샐러드 내보내기가 오래됐거나(stale) 일부 출처를 못 읽음.
@@ -183,6 +186,7 @@ nonisolated struct Summary: Codable, Equatable {
         excludedTotal = nil
         categoryOptions = nil
         health = nil
+        plan = nil
     }
 
     /// 이번 달 몇 번째 날인지 (예산 페이스 계산용)
@@ -472,4 +476,63 @@ extension Summary {
         s.budgetUsedRatio = 0.7136
         return s
     }()
+}
+
+// MARK: - 이번 달 계획 (서버 worker/src/plan.js)
+
+/// 지난 달들의 소비 패턴으로 이번 달 예산을 날짜별·항목별로 나눈 계획. 매일 실제 쓴 돈에 맞춰 남은 날을 다시 나눠서 온다.
+nonisolated struct MonthPlan: Codable, Equatable {
+    var month: String
+    var budget: Int
+    /// true면 예산을 안 정해서 최근 3개월 평균의 90%로 제안한 금액
+    var budgetSuggested: Bool?
+    var fixedTotal: Int
+    /// 큰 지출(한 번에 10만원 이상 등) 예비비와 이번 달 쓴 큰 지출
+    var reserve: Int
+    var reserveUsed: Int?
+    /// 하루하루 나눌 생활비(예산 − 고정비 − 예비비)와 지금까지 쓴 것·남은 것
+    var life: Int
+    var spentLife: Int?
+    var remaining: Int?
+    var bigThreshold: Int?
+    var days: [PlanDay]
+
+    nonisolated struct PlanDay: Codable, Equatable, Identifiable {
+        var date: String
+        var weekday: Int
+        /// 처음 계획(1일 기준) · 지금 계획(오늘부터는 남은 돈을 다시 나눈 것)
+        var base: Int
+        var planned: Int
+        /// 쓴 생활비(고정비·큰 지출 뺀 것) — 앞으로의 날은 nil
+        var actual: Int?
+        /// under · over · today · future
+        var state: String
+        var items: [PlanItem]
+        var fixed: [PlanFixed]?
+        var big: [PlanBig]?
+        var id: String { date }
+        var day: Int { Int(date.suffix(2)) ?? 0 }
+        var weekdayName: String { ["일", "월", "화", "수", "목", "금", "토"][max(0, min(6, weekday))] }
+    }
+
+    nonisolated struct PlanItem: Codable, Equatable, Identifiable {
+        var category: String
+        var amount: Int
+        var hint: String?
+        var times: Int?
+        var id: String { category }
+    }
+
+    nonisolated struct PlanFixed: Codable, Equatable, Identifiable {
+        var name: String
+        var amount: Int
+        var paid: Bool?
+        var id: String { name }
+    }
+
+    nonisolated struct PlanBig: Codable, Equatable, Identifiable {
+        var merchant: String
+        var amount: Int
+        var id: String { "\(merchant)\(amount)" }
+    }
 }

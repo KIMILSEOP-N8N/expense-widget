@@ -1,0 +1,197 @@
+/**
+ * 「이번 달 계획」 — 지난 달들의 실제 소비 패턴으로 이번 달 예산을 날짜별·항목별로 나눈다.
+ * 2026-12-01 사용자: "여태까지 매월 모든 일의 소비 패턴을 분석해서 이번 달 소비 계획을 일별로 아주 디테일하게",
+ * "일별로 그냥 이거 이거 계획을 다 세워줬으면" → 기본값은 Claude가 정함(아래 상수).
+ *
+ * 계산(숫자는 전부 코드, AI 안 씀):
+ *  1. 예산: 이번 달 예산(앱 설정). 없으면 최근 3개월 평균의 90%를 '제안 예산'으로.
+ *  2. 고정비(월세·관리비 등)는 예상 날짜에 따로 — 이미 나갔으면 그 날, 아니면 지난달 같은 날.
+ *  3. 큰 지출 예비비: 한 번에 큰 결제(과거 결제의 상위 5% 금액, 최소 10만원 이상)와 주거비는 하루 계획에 넣지 않고 예비비로.
+ *     예비비 = 지난 달들의 큰 지출 월평균(단 (예산 − 고정비)의 10~35% 사이).
+ *  4. 나머지 생활비를 날짜별로: 요일 가중치(지난 달들의 요일별 하루 평균) × 시기 가중치(1–10일 / 11–20일 / 21일–말).
+ *  5. 하루 항목은 그 요일에 '자주'(그 요일 네 번 중 한 번 이상) 쓴 카테고리만, 금액은 그런 날의 중간값 —
+ *     한두 번 있었던 여행·병원 같은 큰돈이 매주 계획에 끼지 않게. 남는 돈은 '그 밖 · 여유'.
+ *  6. 매일 다시 나누기: 어제까지 쓴 생활비를 빼고 남은 돈을 오늘~말일에 같은 가중치로 다시 나눈다.
+ */
+
+import { kstParts } from './aggregate.js';
+
+export const PLAN_RESERVE_MIN = 0.1;     // 예비비 하한(예산 − 고정비 대비)
+export const PLAN_RESERVE_MAX = 0.35;    // 예비비 상한
+const HABIT_FREQ = 0.25;                  // 그 요일 네 번 중 한 번 이상 쓴 카테고리만 하루 항목으로
+const LUMPY = new Set(['주거/공과금']);      // 하루 계획에 안 넣는 카테고리(월세처럼 한 번에 나가는 것)
+export const PLAN_SUGGEST_RATIO = 0.9;   // 예산이 없을 때 최근 3개월 평균의 몇 %를 제안할지
+const HISTORY_MONTHS = 6;                 // 패턴을 볼 지난 달 수(끝난 달만)
+const MAX_ITEMS = 5;                      // 하루 항목 수(나머지는 '그 밖')
+
+const dayOfWeek = (ymd) => new Date(`${ymd}T00:00:00Z`).getUTCDay();
+const part = (ymd) => { const d = Number(ymd.slice(8)); return d <= 10 ? 0 : d <= 20 ? 1 : 2; };
+const round100 = (v) => Math.round(v / 100) * 100;
+const cleanName = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 14);
+
+/** 고정비로 잡힌 결제인지(그 달 고정비 목록의 날짜·금액·가게와 같은지) */
+function fixedKeySet(summary) {
+  return new Set((summary.fixedExpenses || []).filter((f) => f.status === 'paid' && f.date)
+    .map((f) => `${f.date}|${f.amount}|${f.merchant ?? ''}`));
+}
+const isFixedTx = (keys, t) => keys.has(`${t.date}|${t.amount}|${t.merchant}`);
+
+/**
+ * @param {object} p
+ * @param {object} p.current 이번 달 요약(buildSummary 결과)
+ * @param {Array<{month:string, summary:object}>} p.history 끝난 지난 달들 요약(오래된 → 최근)
+ * @param {Date} p.now
+ */
+export function buildPlan({ current, history = [], now = new Date() }) {
+  const today = kstParts(now).ymd;
+  const month = current.periodStart.slice(0, 7);
+  const daysInMonth = current.daysInMonth;
+  const hist = history.slice(-HISTORY_MONTHS);
+  if (!hist.length) return null;
+
+  // ── 지난 달들의 패턴 ──
+  // 큰 결제 기준: 고정비·주거비를 뺀 결제의 상위 5% 금액(최소 10만원)
+  const singles = [];
+  for (const { summary } of hist) {
+    const keys = fixedKeySet(summary);
+    for (const t of summary.transactions || []) if (t.amount > 0 && t.kind !== 'returned' && !isFixedTx(keys, t) && !LUMPY.has(t.category)) singles.push(t.amount);
+  }
+  singles.sort((a, b) => a - b);
+  const bigThreshold = Math.max(100000, Math.round((singles[Math.floor(singles.length * 0.95)] ?? 100000) / 10000) * 10000);
+  const isBig = (t) => t.amount >= bigThreshold || LUMPY.has(t.category);
+
+  const lifeByDate = new Map();
+  const dayCat = new Map(); // 날짜 → 카테고리 → {amount, count, merchants}
+  const dowDays = Array(7).fill(0);
+  let bigTotal = 0;
+  for (const { summary } of hist) {
+    const keys = fixedKeySet(summary);
+    for (const d of summary.byDay || []) { lifeByDate.set(d.date, 0); dowDays[dayOfWeek(d.date)]++; }
+    for (const t of summary.transactions || []) {
+      if (t.kind === 'returned' || isFixedTx(keys, t)) continue;
+      if (isBig(t)) { if (t.amount > 0) bigTotal += t.amount; continue; }
+      lifeByDate.set(t.date, (lifeByDate.get(t.date) ?? 0) + t.amount);
+      if (t.amount <= 0) continue;
+      const cats = dayCat.get(t.date) ?? new Map();
+      const c = cats.get(t.category) ?? { amount: 0, count: 0, merchants: [] };
+      c.amount += t.amount; c.count += 1;
+      const name = cleanName(t.merchant);
+      if (name && !/\*/.test(name)) c.merchants.push(name);
+      cats.set(t.category, c);
+      dayCat.set(t.date, cats);
+    }
+  }
+  // 요일별 습관: 그 요일에 그 카테고리를 쓴 날의 비율·그런 날의 중간 금액·중간 횟수·자주 간 가게
+  const median = (xs) => { const v = [...xs].sort((a, b) => a - b); return v.length ? v[Math.floor((v.length - 1) / 2)] : 0; };
+  const habits = Array.from({ length: 7 }, (_, w) => {
+    const per = new Map();
+    for (const [date, cats] of dayCat) {
+      if (dayOfWeek(date) !== w) continue;
+      for (const [name, c] of cats) {
+        const h = per.get(name) ?? { days: 0, amounts: [], counts: [], merchants: new Map() };
+        h.days += 1; h.amounts.push(c.amount); h.counts.push(c.count);
+        for (const m of c.merchants) h.merchants.set(m, (h.merchants.get(m) ?? 0) + 1);
+        per.set(name, h);
+      }
+    }
+    return [...per].map(([category, h]) => ({
+      category, freq: h.days / Math.max(1, dowDays[w]), amount: median(h.amounts), times: median(h.counts),
+      hint: [...h.merchants].sort((a, b) => b[1] - a[1]).slice(0, 2).map(([m]) => m).join(' · '),
+    })).filter((h) => h.freq >= HABIT_FREQ).sort((a, b) => b.freq * b.amount - a.freq * a.amount).slice(0, MAX_ITEMS);
+  });
+  const dates = [...lifeByDate.keys()];
+  const overall = dates.reduce((s, d) => s + lifeByDate.get(d), 0) / Math.max(1, dates.length);
+  const avgOf = (filter) => {
+    const ds = dates.filter(filter);
+    return ds.length ? ds.reduce((s, d) => s + lifeByDate.get(d), 0) / ds.length : overall;
+  };
+  const dowWeight = Array.from({ length: 7 }, (_, w) => (overall > 0 ? avgOf((d) => dayOfWeek(d) === w) / overall : 1));
+  const partWeight = [0, 1, 2].map((p) => (overall > 0 ? avgOf((d) => part(d) === p) / overall : 1));
+  const weight = (ymd) => Math.max(0.2, dowWeight[dayOfWeek(ymd)] * partWeight[part(ymd)]);
+  const bigMonthly = bigTotal / hist.length;
+
+  // ── 예산·고정비·예비비 ──
+  const recent = hist.slice(-3).map((h) => h.summary.total);
+  const suggested = Math.round((recent.reduce((s, v) => s + v, 0) / recent.length) * PLAN_SUGGEST_RATIO / 10000) * 10000;
+  const budget = current.budget > 0 ? current.budget : suggested;
+  const fixedTotal = current.fixedExpensesTotal ?? 0;
+  const spendable = Math.max(0, budget - fixedTotal);
+  const reserve = round100(Math.min(spendable * PLAN_RESERVE_MAX, Math.max(spendable * PLAN_RESERVE_MIN, bigMonthly)));
+  const life = Math.max(0, budget - fixedTotal - reserve);
+
+  // 고정비 날짜: 나갔으면 그날, 아니면 지난 달들에서 그 항목이 나간 날(최근 것)
+  const lastDay = (name) => {
+    for (let i = hist.length - 1; i >= 0; i--) {
+      const f = (hist[i].summary.fixedExpenses || []).find((x) => x.name === name && x.status === 'paid' && x.date);
+      if (f) return Math.min(Number(f.date.slice(8)), daysInMonth);
+    }
+    return null;
+  };
+  const fixedByDate = new Map();
+  const fixedUndated = [];
+  for (const f of current.fixedExpenses || []) {
+    const day = f.status === 'paid' && f.date ? Number(f.date.slice(8)) : lastDay(f.name);
+    const item = { name: f.name, amount: f.amount ?? 0, paid: f.status === 'paid' };
+    if (!day) { fixedUndated.push(item); continue; }
+    const ymd = `${month}-${String(day).padStart(2, '0')}`;
+    fixedByDate.set(ymd, [...(fixedByDate.get(ymd) ?? []), item]);
+  }
+
+  // ── 이번 달 실제(고정비·큰 지출 따로) ──
+  const curKeys = fixedKeySet(current);
+  const actualLife = new Map();
+  const bigByDate = new Map();
+  let bigUsed = 0;
+  for (const t of current.transactions || []) {
+    if (isFixedTx(curKeys, t)) continue;
+    if (t.kind !== 'returned' && isBig(t)) {
+      bigUsed += t.amount;
+      bigByDate.set(t.date, [...(bigByDate.get(t.date) ?? []), { merchant: cleanName(t.merchant), amount: t.amount }]);
+      continue;
+    }
+    actualLife.set(t.date, (actualLife.get(t.date) ?? 0) + t.amount);
+  }
+
+  // ── 날짜별 계획: 처음 계획(1일 기준) + 다시 나눈 계획(오늘부터) ──
+  const all = Array.from({ length: daysInMonth }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`);
+  const wSum = all.reduce((s, d) => s + weight(d), 0);
+  const spentBefore = all.filter((d) => d < today).reduce((s, d) => s + (actualLife.get(d) ?? 0), 0);
+  const reserveOver = Math.max(0, bigUsed - reserve); // 예비비를 넘긴 큰 지출은 남은 생활비에서
+  const remaining = Math.max(0, life - spentBefore - reserveOver);
+  const restDays = all.filter((d) => d >= today);
+  const restW = restDays.reduce((s, d) => s + weight(d), 0);
+
+  // 하루 항목: 그 요일의 습관 카테고리를 보통 금액대로 놓고, 계획 금액에 맞게 줄이거나(넘으면) 남는 돈은 '그 밖 · 여유'
+  const itemsFor = (ymd, amount) => {
+    if (amount <= 0) return [];
+    const hs = habits[dayOfWeek(ymd)];
+    const want = hs.reduce((s, h) => s + h.amount, 0);
+    const scale = want > amount ? amount / want : 1;
+    const items = hs.map((h) => ({ category: h.category, amount: round100(h.amount * scale), hint: h.hint, times: h.times }))
+      .filter((i) => i.amount >= 500);
+    const rest = round100(amount - items.reduce((s, i) => s + i.amount, 0));
+    if (rest >= 500) items.push({ category: '그 밖 · 여유', amount: rest, hint: '', times: 0 });
+    return items;
+  };
+
+  const days = all.map((ymd) => {
+    const base = round100(life * weight(ymd) / wSum);
+    const planned = ymd >= today ? round100(remaining * weight(ymd) / Math.max(1e-9, restW)) : base;
+    const actual = ymd <= today ? (actualLife.get(ymd) ?? 0) : null;
+    const state = ymd > today ? 'future' : ymd === today ? 'today' : (actual <= base ? 'under' : 'over');
+    return {
+      date: ymd, weekday: dayOfWeek(ymd), base, planned, actual, state,
+      items: itemsFor(ymd, planned),
+      fixed: fixedByDate.get(ymd) ?? [],
+      big: bigByDate.get(ymd) ?? [],
+    };
+  });
+
+  return {
+    month, budget, budgetSuggested: !(current.budget > 0), fixedTotal, reserve, reserveUsed: bigUsed, life,
+    spentLife: spentBefore + (actualLife.get(today) ?? 0), remaining, bigThreshold,
+    fixedUndated, days,
+    basis: { months: hist.map((h) => h.month), dayAverage: Math.round(overall),
+      weekdayWeights: dowWeight.map((w) => Math.round(w * 100) / 100), partWeights: partWeight.map((w) => Math.round(w * 100) / 100) },
+  };
+}

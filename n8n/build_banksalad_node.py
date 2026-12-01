@@ -30,7 +30,7 @@ SRC = ROOT / "worker" / "src"
 NODES = ROOT / "n8n" / "banksalad"
 BASE = "https://n8n-production-66d8.up.railway.app"
 WORKFLOW_ID = "sF4JFPmt1xsTkSEE"
-LIB_MODULES = ["categories.js", "normalize.js", "banksalad.js", "sms.js", "aggregate.js", "merge.js", "marks.js"]
+LIB_MODULES = ["categories.js", "normalize.js", "banksalad.js", "sms.js", "aggregate.js", "plan.js", "merge.js", "marks.js"]
 HEADER = ("// ⚠ 이 노드의 라이브러리 부분은 worker/src 에서 생성합니다(n8n/build_banksalad_node.py). "
           "직접 고치지 말고 worker/src 를 고친 뒤 다시 생성하세요.\n\n")
 

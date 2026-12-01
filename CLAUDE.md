@@ -64,7 +64,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ### `categories.js` · `aggregate.js`
 
-분류 우선순위(`PRIORITY_RULES`)·PG 이름 처리·고정비 매칭과 예상 금액(지난달 실제 결제액)은 상위 CLAUDE.md 참고. IoT 요금(ktIOT자동이체)은 '자동이체' 키워드 때문에 '이체/송금'으로 가던 것을 PRIORITY_RULES에서 '통신'으로 잡는다. 고정비 목록(`FIXED_EXPENSES`)은 사용자와 실제 결제내역을 보며 한 항목씩 확인해 넣은 것이므로, 목록을 바꿀 때는 먼저 사용자에게 확인한다. 키워드가 결제수단 이름뿐인 항목(예: 카카오페이로 내는 핸드폰 요금)은 `amountMin`/`amountMax`로 금액 범위를 걸어 다른 결제와 구분한다.
+분류 우선순위(`PRIORITY_RULES`)·PG 이름 처리·고정비 매칭과 예상 금액(지난달 실제 결제액)은 상위 CLAUDE.md 참고. IoT 요금(ktIOT자동이체)은 '자동이체' 키워드 때문에 '이체/송금'으로 가던 것을 PRIORITY_RULES에서 '통신'으로 잡는다. 다른 가게까지 삼키는 이름(예: '대웅제약' → '투썸플레이스대웅제약사옥점'·구내식당 '대웅제약점')은 키워드가 아니라 **정확히 같은 이름 규칙** `EXACT_MERCHANT_RULES`(NFKC·공백 제거·대문자 비교)에 넣는다 — 이건 `aggregate.js`가 요약 계산 때도 적용해서(`exactCategory`) 이미 저장된 뱅크샐러드 기록의 옛 카테고리보다 앞선다(키워드 규칙은 저장 때만 적용되어 다시 불러와야 바뀜). 고정비 목록(`FIXED_EXPENSES`)은 사용자와 실제 결제내역을 보며 한 항목씩 확인해 넣은 것이므로, 목록을 바꿀 때는 먼저 사용자에게 확인한다. 키워드가 결제수단 이름뿐인 항목(예: 카카오페이로 내는 핸드폰 요금)은 `amountMin`/`amountMax`로 금액 범위를 걸어 다른 결제와 구분한다.
 
 - 받은 돈: `buildSummary`의 `opts.deposits`(이번 달만 목록에) + `opts.returnedMarks` → `matchReturned`가 표시 하나를 입금 하나에 붙인다(금액 같고 날짜 ±1일, 같은 날·같은 이름 우선). 체크된 입금은 `kind:'returned'`·`origin:'returned'` 음수 내역으로 `transactions`·`byCategory`·`byDay`·`total`·`widgetTotal`에 들어가고, `bySource`·`cardTotal`·`bankTotal`·`transactionCount`에는 안 들어간다. 요약에 `deposits`(id·returned 포함)·`hiddenDeposits`(+`reason`)·`returnedTotal`이 붙는다. 숨긴 입금도 체크할 수 있다(같은 `matchReturned`).
 - 직접 추가한 고정비: `opts.fixedRules`([{merchant, amount}]) — `merchantKey`(NFKC·대문자·기호 제거)가 **같은** 결제만(포함 관계 아님 — '쿠팡'을 골라도 '쿠팡이츠'는 안 잡힘). 항목에 `manual: true`, 결제된 항목은 `merchant`(그 결제의 가게 이름, 앱 고르기 목록에서 이미 잡힌 결제를 빼는 데 씀).

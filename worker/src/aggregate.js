@@ -5,7 +5,7 @@
  * 한국 표준시는 서머타임이 없어서 UTC+9 고정으로 계산해도 안전합니다.
  */
 
-import { categorize, FIXED_EXPENSES, CATEGORY_OPTIONS } from './categories.js';
+import { categorize, exactCategory, FIXED_EXPENSES, CATEGORY_OPTIONS } from './categories.js';
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
@@ -207,7 +207,7 @@ export function buildSummary(records, opts = {}) {
       seen.add(key);
     }
     const mine = userCategory.get(merchantKey(r.merchant)) ?? categoryByOccurrence(r);
-    deduped.push(mine ? { ...r, category: mine, categoryByUser: true } : { ...r, category: r.category ?? categorize(r.merchant) });
+    deduped.push(mine ? { ...r, category: mine, categoryByUser: true } : { ...r, category: exactCategory(r.merchant) ?? r.category ?? categorize(r.merchant) });
   }
   // 「지출에서 빼기」로 사용자가 뺀 결제 — 합계·카테고리·캘린더·고정비 어디에도 안 세고, 앱이 되돌릴 수 있게 따로 목록으로
   const excludedSet = matchExcluded(deduped, opts.excludedMarks);

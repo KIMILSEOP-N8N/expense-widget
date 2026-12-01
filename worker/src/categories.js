@@ -76,12 +76,27 @@ const PG_MERCHANT_RE = /(NHN\s*KCP|KCP|토스페이먼츠|KG\s*이니시스|이�
 /** 가맹점 이름에 PG 이름이 들어 있는지 */
 export const isPgMerchant = (merchant) => PG_MERCHANT_RE.test(String(merchant ?? ''));
 
+/**
+ * 가게 이름이 '정확히' 이것일 때만 쓰는 분류 — 키워드(포함 관계)로 걸면 다른 가게까지 삼키는 이름용.
+ * 예: '대웅제약'을 키워드로 넣으면 '투썸플레이스대웅제약사옥점'(카페)·구내식당 '대웅제약점'까지 걸린다.
+ * 키는 NFKC·공백 제거·대문자로 맞춘 이름.
+ */
+const EXACT_MERCHANT_RULES = new Map([
+  ['대웅제약', '편의점'],          // 2026-12-01 사용자: 사내 매점·간식(평일 오후 4시쯤 1천~4천원) — 뱅크샐러드는 '의료/건강'으로 줬음
+  ['나이스_머니포인트', '카페'],    // 2026-12-01 사용자: 커피·음료(평일 아침 8시쯤 2천원, 네이버페이) — 뱅크샐러드는 '쇼핑'
+]);
+const exactKey = (merchant) => String(merchant).normalize('NFKC').replace(/\s+/g, '').toUpperCase();
+/** 정확히 같은 이름 규칙의 카테고리(없으면 null) — 요약 계산 때도 써서, 저장된 뱅크샐러드 기록의 옛 카테고리보다 앞선다 */
+export const exactCategory = (merchant) => (merchant ? EXACT_MERCHANT_RULES.get(exactKey(merchant)) ?? null : null);
+
 const cache = new Map();
 
 /** 가맹점명 → 카테고리명 (매칭 없으면 '기타') */
 export function categorize(merchant) {
   if (!merchant) return '기타';
   if (cache.has(merchant)) return cache.get(merchant);
+  const exact = exactCategory(merchant);
+  if (exact) { cache.set(merchant, exact); return exact; }
 
   const upper = merchant.replace(new RegExp(PG_MERCHANT_RE.source, 'gi'), ' ').toUpperCase();
   let result = '기타';

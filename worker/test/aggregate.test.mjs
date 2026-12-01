@@ -229,3 +229,11 @@ test('카테고리: 배스킨라빈스는 카페, 헨지스에너지는 주유, 
     ['카페', '카페', '주유', '교통', '교통'],
   );
 });
+
+test('categorize: 이름이 정확히 같을 때만 쓰는 분류(대웅제약 매점·나이스_머니포인트 커피) — 비슷한 이름은 안 삼킨다', () => {
+  assert.equal(categorize('대웅제약'), '편의점');
+  assert.equal(categorize('대웅제약 '), '편의점');
+  assert.equal(categorize('나이스_머니포인트'), '카페');
+  assert.equal(categorize('투썸플레이스대웅제약사옥점'), '카페');
+  assert.notEqual(categorize('대웅제약점'), '편의점');
+});

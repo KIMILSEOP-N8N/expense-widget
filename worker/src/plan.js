@@ -27,6 +27,16 @@ const MAX_ITEMS = 5;                      // 하루 항목 수(나머지는 '그
 const dayOfWeek = (ymd) => new Date(`${ymd}T00:00:00Z`).getUTCDay();
 const part = (ymd) => { const d = Number(ymd.slice(8)); return d <= 10 ? 0 : d <= 20 ? 1 : 2; };
 const round100 = (v) => Math.round(v / 100) * 100;
+/** total을 가중치대로 100원 단위로 나누되 합이 total과 정확히 같게(남는 몇백 원은 가장 큰 칸에) — 정해 둔 예산에 딱 맞게 */
+function splitExact(total, weights) {
+  const sum = weights.reduce((s, w) => s + w, 0);
+  if (!(total > 0) || !(sum > 0)) return weights.map(() => 0);
+  const parts = weights.map((w) => round100(total * w / sum));
+  const diff = total - parts.reduce((s, v) => s + v, 0);
+  const big = parts.indexOf(Math.max(...parts));
+  parts[big] += diff;
+  return parts;
+}
 const cleanName = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 14);
 
 /** 고정비로 잡힌 결제인지(그 달 고정비 목록의 날짜·금액·가게와 같은지) */
@@ -169,14 +179,18 @@ export function buildPlan({ current, history = [], now = new Date() }) {
     const scale = want > amount ? amount / want : 1;
     const items = hs.map((h) => ({ category: h.category, amount: round100(h.amount * scale), hint: h.hint, times: h.times }))
       .filter((i) => i.amount >= 500);
-    const rest = round100(amount - items.reduce((s, i) => s + i.amount, 0));
-    if (rest >= 500) items.push({ category: '그 밖 · 여유', amount: rest, hint: '', times: 0 });
+    const rest = amount - items.reduce((s, i) => s + i.amount, 0);
+    if (rest >= 500 || (rest > 0 && !items.length)) items.push({ category: '그 밖 · 여유', amount: rest, hint: '', times: 0 });
+    else if (rest !== 0 && items.length) items[0].amount += rest; // 몇백 원 차이는 첫 항목에 — 항목 합 = 그날 계획
     return items;
   };
 
-  const days = all.map((ymd) => {
-    const base = round100(life * weight(ymd) / wSum);
-    const planned = ymd >= today ? round100(remaining * weight(ymd) / Math.max(1e-9, restW)) : base;
+  // 날짜별 금액: 처음 계획은 생활비 전체를, 지금 계획은 남은 생활비를 오늘~말일에 — 둘 다 합이 정확히 맞게
+  const baseParts = splitExact(life, all.map(weight));
+  const restParts = splitExact(remaining, restDays.map(weight));
+  const days = all.map((ymd, i) => {
+    const base = baseParts[i];
+    const planned = ymd >= today ? restParts[restDays.indexOf(ymd)] : base;
     const actual = ymd <= today ? (actualLife.get(ymd) ?? 0) : null;
     const state = ymd > today ? 'future' : ymd === today ? 'today' : (actual <= base ? 'under' : 'over');
     return {
@@ -187,10 +201,17 @@ export function buildPlan({ current, history = [], now = new Date() }) {
     };
   });
 
+  // 정해 둔 예산으로 계획이 안 되는 경우는 숨기지 않고 알린다(2026-12-01 사용자: "정해진 예산에 맞춰서 계획을 짜줘야 해")
+  const warnings = [];
+  if (budget < fixedTotal) warnings.push(`예산이 고정비(${fixedTotal.toLocaleString('en-US')}원)보다 작아요 — 하루하루 쓸 돈이 없어요`);
+  else if (life === 0) warnings.push('고정비와 예비비를 빼면 하루하루 쓸 돈이 남지 않아요');
+  else if (remaining === 0 && restDays.length) warnings.push('이번 달 생활비를 다 썼어요 — 남은 날은 0원 계획이에요');
+  if (bigUsed > reserve) warnings.push(`큰 지출이 예비비보다 ${(bigUsed - reserve).toLocaleString('en-US')}원 많아서 남은 날 생활비에서 줄였어요`);
+
   return {
     month, budget, budgetSuggested: !(current.budget > 0), fixedTotal, reserve, reserveUsed: bigUsed, life,
     spentLife: spentBefore + (actualLife.get(today) ?? 0), remaining, bigThreshold,
-    fixedUndated, days,
+    fixedUndated, days, warnings,
     basis: { months: hist.map((h) => h.month), dayAverage: Math.round(overall),
       weekdayWeights: dowWeight.map((w) => Math.round(w * 100) / 100), partWeights: partWeight.map((w) => Math.round(w * 100) / 100) },
   };

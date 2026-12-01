@@ -496,6 +496,8 @@ nonisolated struct MonthPlan: Codable, Equatable {
     var remaining: Int?
     var bigThreshold: Int?
     var days: [PlanDay]
+    /// 정해 둔 예산으로 계획이 안 되는 경우(예산 < 고정비, 생활비를 다 씀, 큰 지출이 예비비 초과) — 화면에 그대로 띄운다
+    var warnings: [String]?
 
     nonisolated struct PlanDay: Codable, Equatable, Identifiable {
         var date: String

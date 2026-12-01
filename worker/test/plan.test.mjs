@@ -42,3 +42,24 @@ test('계획: 예산이 없으면 최근 달 평균의 90%를 제안, 오늘 초
   assert.ok(after < before, '이미 많이 쓴 만큼 남은 날 계획이 줄어든다');
   assert.equal(p.days.find((d) => d.date === '2026-12-02').state, 'over');
 });
+
+test('계획: 정해 둔 예산에 딱 맞게 — 날짜별 합 = 생활비, 남은 날 합 = 남은 돈, 하루 항목 합 = 그날 계획(원 단위)', () => {
+  for (const budget of [1234567, 900000, 2500000]) {
+    const now = new Date('2026-12-10T21:00:00+09:00');
+    const dec = buildSummary([tx('2026-12-02', 37300, '쿠팡', '쇼핑'), tx('2026-12-05', 150000, '트립닷컴', '여행/숙박')], { now, budget });
+    const p = buildPlan({ current: dec, history: [{ month: '2026-11', summary: nov }], now });
+    assert.equal(p.budget, budget);
+    assert.equal(p.fixedTotal + p.reserve + p.life, budget);
+    assert.equal(p.days.reduce((s, d) => s + d.base, 0), p.life);
+    assert.equal(p.days.filter((d) => d.date >= '2026-12-10').reduce((s, d) => s + d.planned, 0), p.remaining);
+    for (const d of p.days.filter((x) => x.planned > 0)) assert.equal(d.items.reduce((s, i) => s + i.amount, 0), d.planned, d.date);
+  }
+});
+
+test('계획: 예산이 고정비보다 작으면 숨기지 않고 알린다', () => {
+  const now = new Date('2026-12-01T09:00:00+09:00');
+  const dec = buildSummary([], { now, budget: 1000, fixedRules: [{ merchant: '집주인', amount: 600000 }] });
+  const p = buildPlan({ current: dec, history: [{ month: '2026-11', summary: nov }], now });
+  assert.equal(p.life, 0);
+  assert.match(p.warnings.join(' '), /고정비/);
+});

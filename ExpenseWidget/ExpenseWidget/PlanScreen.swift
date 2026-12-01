@@ -42,12 +42,20 @@ struct PlanScreen: View {
     }
 
     private var summaryCard: some View {
-        MonoCard(label: "\(monthNumber)월 예산", tag: plan.budgetSuggested == true ? "제안 · 최근 3개월의 90%" : nil) {
+        MonoCard(label: "\(monthNumber)월 예산", tag: plan.budgetSuggested == true ? "제안 · 최근 3개월의 90%" : "내가 정한 예산") {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(Won.plain(plan.budget))
                     .font(.system(size: 28, weight: .bold, design: .rounded))
                     .monospacedDigit()
                 Text("원").font(.callout).foregroundStyle(.secondary)
+            }
+            if plan.budgetSuggested == true {
+                Text("설정(⚙︎)에서 이번 달 예산을 정하면 그 금액에 맞춰 다시 짜요")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(plan.warnings ?? [], id: \.self) { warning in
+                WarningBox(text: warning, systemImage: "exclamationmark.triangle")
             }
             HStack(spacing: 0) {
                 StatCell(label: "고정비", value: Won.compact(plan.fixedTotal))

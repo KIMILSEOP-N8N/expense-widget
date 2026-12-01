@@ -27,7 +27,11 @@ struct MonthsScreen: View {
             ScrollView {
                 VStack(spacing: 16) {
                 if yearMonths.count > 0 {
-                    yearCard
+                    yearCard(thisYear)
+                }
+                // 1~3월엔 올해 카드가 한두 달치뿐이라 작년 1년 합계도 같이(2026-12-01 사용자 — 1월이 되면 2026년 합계가 사라지던 것)
+                if showLastYear {
+                    yearCard(thisYear - 1)
                 }
                 MonoCard(label: "월별 지출", tag: months.isEmpty ? nil : "최근 \(months.count)개월") {
                     if average > 0 {
@@ -68,22 +72,29 @@ struct MonthsScreen: View {
 
     // MARK: 올해 합계 (2026-11-26 사용자: "이번 년도 총 지출 얼마임?")
 
-    /// 올해(이번 달이 속한 해) 1월부터 보관 중인 달 — 이번 달은 진행 중
-    private var yearMonths: [MonthTotal] { months.filter { $0.year == thisYear } }
-    private var yearTotal: Int { yearMonths.reduce(0) { $0 + $1.total } }
-    private var yearFull: [MonthTotal] { yearMonths.filter { !$0.isPartial } }
-    /// 1월부터 다 있어야 "올해 합계"라고 부른다(보관 기간 때문에 앞 달이 빠졌으면 "N월부터")
-    private var yearLabel: String {
-        guard let first = yearMonths.first else { return "" }
-        let last = yearMonths.last?.monthNumber ?? first.monthNumber
+    /// 그 해 1월부터 보관 중인 달 — 이번 달은 진행 중
+    private func monthsOf(_ year: Int) -> [MonthTotal] { months.filter { $0.year == year } }
+    private var yearMonths: [MonthTotal] { monthsOf(thisYear) }
+    /// 올해 3월까지는 작년 카드도 보여 준다(작년 달이 보관돼 있을 때)
+    private var showLastYear: Bool {
+        (months.last?.monthNumber ?? 12) <= 3 && !monthsOf(thisYear - 1).isEmpty
+    }
+    /// 1월부터 다 있어야 "1–N월"(보관 기간 때문에 앞 달이 빠졌으면 "N월부터")
+    private func yearLabel(_ list: [MonthTotal]) -> String {
+        guard let first = list.first else { return "" }
+        let last = list.last?.monthNumber ?? first.monthNumber
+        if first.monthNumber == last { return "\(last)월" }
         return first.monthNumber == 1 ? "1–\(last)월" : "\(first.monthNumber)–\(last)월"
     }
 
-    private var yearCard: some View {
+    private func yearCard(_ year: Int) -> some View {
+        let list = monthsOf(year)
+        let yearTotal = list.reduce(0) { $0 + $1.total }
+        let yearFull = list.filter { !$0.isPartial }
         let most = yearFull.max { $0.total < $1.total }
         let least = yearFull.min { $0.total < $1.total }
         let avg = yearFull.isEmpty ? 0 : yearFull.reduce(0) { $0 + $1.total } / yearFull.count
-        return MonoCard(label: "\(thisYear)년 지출", tag: yearLabel) {
+        return MonoCard(label: "\(year)년 지출", tag: yearLabel(list)) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(Won.plain(yearTotal))
                     .font(.system(size: 30, weight: .bold, design: .rounded))

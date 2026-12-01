@@ -79,10 +79,27 @@ struct ExpenseWidget: Widget {
     }
 }
 
+/// 「오늘 쓸 돈」 위젯(2026-12-01 사용자: 계획을 앱 안 열고 보기) — 이번 달 계획(plan.js)의 오늘 몫.
+/// 기존 「이번 달 지출」 위젯 모양(사용자가 정한 숫자만·흰색)은 그대로 두고 따로 고르게 했다. 같은 타임라인(요약)을 쓴다.
+struct TodayPlanWidget: Widget {
+    let kind = "TodayPlanWidget"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: ExpenseProvider()) { entry in
+            TodayPlanWidgetView(entry: entry)
+                .containerBackground(Color.black.opacity(0.001), for: .widget)   // 투명(위 ExpenseWidget 주석 참고)
+        }
+        .configurationDisplayName("오늘 쓸 돈")
+        .description("이번 달 계획에서 오늘 남은 돈과 이번 달 남은 생활비를 보여줍니다.")
+        .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular, .accessoryInline])
+    }
+}
+
 @main
 struct ExpenseWidgetBundle: WidgetBundle {
     var body: some Widget {
         ExpenseWidget()
+        TodayPlanWidget()
     }
 }
 
@@ -458,6 +475,122 @@ struct EmptyStateView: View {
     }
 }
 
+// MARK: - 오늘 쓸 돈
+
+struct TodayPlanWidgetView: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: ExpenseEntry
+
+    var body: some View {
+        if let plan = entry.summary?.plan, let left = plan.todayLeft, let today = plan.today {
+            switch family {
+            case .accessoryCircular:
+                TodayCircularView(left: left, planned: today.planned)
+            case .accessoryRectangular:
+                TodayRectangularView(left: left, plan: plan)
+            case .accessoryInline:
+                Text(left >= 0 ? "오늘 \(Won.compact(left)) 남음" : "오늘 \(Won.compact(-left)) 넘음")
+            default:
+                TodaySmallView(left: left, plan: plan, fetchFailed: entry.errorText != nil)
+            }
+        } else {
+            // 계획이 없을 때(지난 달 기록이 없거나 옛 서버) — 잠금화면은 한 줄로, 홈은 안내
+            switch family {
+            case .accessoryInline, .accessoryCircular, .accessoryRectangular:
+                Text("계획 없음")
+            default:
+                EmptyStateView(message: entry.errorText ?? "앱에서 이번 달 계획을 확인하세요.")
+            }
+        }
+    }
+}
+
+/// 원형: 오늘 계획 중 쓴 만큼 차는 게이지 + 가운데 남은 돈(넘으면 −)
+struct TodayCircularView: View {
+    let left: Int
+    let planned: Int
+
+    var body: some View {
+        Gauge(value: Double(min(max(planned - left, 0), max(planned, 1))), in: 0...Double(max(planned, 1))) {
+            Image(systemName: "calendar")
+        } currentValueLabel: {
+            Text(left >= 0 ? Won.compact(left) : "-\(Won.compact(-left))")
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .minimumScaleFactor(0.5)
+        }
+        .gaugeStyle(.accessoryCircularCapacity)
+    }
+}
+
+/// 직사각형: 위 오늘 남은 돈(크게), 아래 이번 달 남은 생활비 또는 넘었으면 내일부터 하루
+struct TodayRectangularView: View {
+    let left: Int
+    let plan: MonthPlan
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(left >= 0 ? "오늘 \(Won.compact(left)) 남음" : "오늘 \(Won.compact(-left)) 넘음")
+                .font(.system(size: 16, weight: .bold, design: .rounded))
+                .minimumScaleFactor(0.6)
+                .lineLimit(1)
+            Text(secondLine)
+                .font(.system(size: 12))
+                .minimumScaleFactor(0.7)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var secondLine: String {
+        let month = plan.monthLeft ?? 0
+        if month < 0 { return "이번 달 생활비 \(Won.compact(-month)) 넘음" }
+        if left < 0, let next = plan.nextDaily { return "내일부터 하루 \(Won.compact(next))" }
+        return "이번 달 \(Won.compact(month)) 남음"
+    }
+}
+
+/// 홈 화면 작은 칸: 기존 위젯처럼 흰 숫자 + 그림자, 글은 최소(위 "오늘 남음", 아래 이번 달)
+struct TodaySmallView: View {
+    let left: Int
+    let plan: MonthPlan
+    let fetchFailed: Bool
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Spacer(minLength: 0)
+            Text(left >= 0 ? "오늘 남음" : "오늘 넘음")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.85))
+            Text(Won.plain(abs(left)))
+                .font(.system(size: 24, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .minimumScaleFactor(0.5)
+                .lineLimit(1)
+                .foregroundStyle(left >= 0 ? Color.white : Color.orange)
+            Text(monthLine)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.white.opacity(0.8))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if fetchFailed {
+                Image(systemName: "icloud.slash")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.8))
+            }
+            Spacer(minLength: 0)
+        }
+        .shadow(color: .black.opacity(0.45), radius: 3, x: 0, y: 1)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var monthLine: String {
+        let month = plan.monthLeft ?? 0
+        if month < 0 { return "이번 달 \(Won.compact(-month)) 넘음" }
+        if left < 0, let next = plan.nextDaily { return "내일부터 하루 \(Won.compact(next))" }
+        return "이번 달 \(Won.compact(month)) 남음"
+    }
+}
+
 // MARK: - Xcode 프리뷰
 
 #Preview("Small", as: .systemSmall) {
@@ -498,3 +631,9 @@ struct EmptyStateView: View {
     ExpenseEntry.placeholder()
 }
  
+
+#Preview("오늘 쓸 돈 · Rectangular", as: .accessoryRectangular) {
+    TodayPlanWidget()
+} timeline: {
+    ExpenseEntry.placeholder()
+}

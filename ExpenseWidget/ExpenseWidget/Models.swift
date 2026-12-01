@@ -510,6 +510,16 @@ nonisolated struct MonthPlan: Codable, Equatable {
 
     /// 오늘 카드(이번 달 계획을 보는 중일 때만 있음)
     var today: PlanDay? { days.first { $0.state == "today" } }
+    /// 오늘 남은 돈(음수면 넘음) = 오늘 계획 − 오늘 쓴 생활비
+    var todayLeft: Int? { today.map { $0.planned - ($0.actual ?? 0) } }
+    /// 오늘 쓴 것까지 뺀 이번 달 남은 생활비(음수면 넘음) — 서버 plan.js paymentNotice와 같은 계산
+    var monthLeft: Int? { today.map { (remaining ?? 0) - ($0.actual ?? 0) } }
+    /// 내일부터 하루에 쓸 수 있는 돈(남은 생활비 ÷ 남은 날) — 말일이면 nil
+    var nextDaily: Int? {
+        let rest = days.filter { $0.state == "future" }.count
+        guard rest > 0, let left = monthLeft else { return nil }
+        return max(0, left) / rest
+    }
 
     nonisolated struct PlanDay: Codable, Equatable, Identifiable {
         var date: String

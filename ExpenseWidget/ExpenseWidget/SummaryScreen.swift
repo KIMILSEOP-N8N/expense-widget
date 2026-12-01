@@ -14,6 +14,8 @@ struct SummaryScreen: View {
     var onSetBudget: (() -> Void)? = nil
     /// 기간 태그 ▾ → 월별 지출 시트
     var onOpenMonths: (() -> Void)? = nil
+    /// 「오늘 쓸 돈」 줄 → 이번 달 계획 시트
+    var onOpenPlan: (() -> Void)? = nil
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -31,6 +33,10 @@ struct SummaryScreen: View {
                          importNotice: model.importNotice,
                          onImport: isPlaceholder ? nil : { Task { await model.importBanksalad() } },
                          onSetBudget: isPlaceholder ? nil : onSetBudget)
+                // 이번 달 계획의 오늘 몫 — 계획 화면을 열지 않아도 오늘 얼마 남았는지
+                if !isPlaceholder, model.viewMonth == nil, let plan = summary.plan, let today = plan.today {
+                    TodayPlanCard(day: today, onOpen: onOpenPlan)
+                }
                 // 서버 데이터 점검에서 걸린 것(기록에 없는 결제 문자 등) — 이번 달 화면에서만
                 if !isPlaceholder, model.viewMonth == nil, !summary.healthIssues.isEmpty {
                     WarningBox(text: "점검: " + summary.healthIssues.joined(separator: " · "),
@@ -406,5 +412,51 @@ struct RecentCard: View {
                 }
             }
         }
+    }
+}
+
+/// 메인 화면의 「오늘 쓸 돈」 한 줄 — 이번 달 계획(plan.js)의 오늘 몫과 오늘 쓴 생활비(고정비·큰 지출 뺀 것). 누르면 계획 화면.
+struct TodayPlanCard: View {
+    let day: MonthPlan.PlanDay
+    var onOpen: (() -> Void)? = nil
+
+    private var spent: Int { day.actual ?? 0 }
+    private var left: Int { day.planned - spent }
+    private var overdueFixed: Int { (day.fixed ?? []).filter { $0.overdue == true }.count }
+
+    var body: some View {
+        Button { onOpen?() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "calendar.badge.clock")
+                    .font(.title3)
+                    .foregroundStyle(Color.accentColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("오늘 쓸 돈")
+                        .font(.subheadline.weight(.semibold))
+                    Text(overdueFixed > 0 ? "계획 \(Won.compact(day.planned)) · 씀 \(Won.compact(spent)) · 안 나간 고정비 \(overdueFixed)건"
+                                          : "계획 \(Won.compact(day.planned)) · 씀 \(Won.compact(spent))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 8)
+                Text(left >= 0 ? "\(Won.compact(left)) 남음" : "\(Won.compact(-left)) 넘음")
+                    .font(.headline)
+                    .monospacedDigit()
+                    .foregroundStyle(left >= 0 ? Color.primary : Color.orange)
+                if onOpen != nil {
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            .padding(14)
+            .background(AppColor.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .disabled(onOpen == nil)
+        .accessibilityLabel("오늘 쓸 돈 \(left >= 0 ? "\(left)원 남음" : "\(-left)원 넘음"), 이번 달 계획 열기")
     }
 }

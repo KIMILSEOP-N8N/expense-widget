@@ -27,15 +27,23 @@ const MAX_ITEMS = 5;                      // 하루 항목 수(나머지는 '그
 const dayOfWeek = (ymd) => new Date(`${ymd}T00:00:00Z`).getUTCDay();
 const part = (ymd) => { const d = Number(ymd.slice(8)); return d <= 10 ? 0 : d <= 20 ? 1 : 2; };
 const round100 = (v) => Math.round(v / 100) * 100;
-/** total을 가중치대로 100원 단위로 나누되 합이 total과 정확히 같게(남는 몇백 원은 가장 큰 칸에) — 정해 둔 예산에 딱 맞게 */
-function splitExact(total, weights) {
+/**
+ * total을 가중치대로 100원 단위로 나누되 합이 total과 정확히 같게 — 정해 둔 예산에 딱 맞게.
+ * 반올림 대신 내림 + 남은 100원 단위를 소수점이 큰 칸부터 하나씩(최대 나머지 방식), 100원 미만은 가장 큰 칸에.
+ * 그래서 어떤 칸도 음수가 되지 않는다(반올림만 하면 남은 돈이 적을 때 −50원 같은 날이 생겼음).
+ */
+export function splitExact(total, weights) {
   const sum = weights.reduce((s, w) => s + w, 0);
   if (!(total > 0) || !(sum > 0)) return weights.map(() => 0);
-  const parts = weights.map((w) => round100(total * w / sum));
-  const diff = total - parts.reduce((s, v) => s + v, 0);
-  const big = parts.indexOf(Math.max(...parts));
-  parts[big] += diff;
-  return parts;
+  const units = Math.floor(total / 100);
+  const exact = weights.map((w) => (units * w) / sum);
+  const parts = exact.map(Math.floor);
+  let left = units - parts.reduce((s, v) => s + v, 0);
+  const order = exact.map((v, i) => [v - Math.floor(v), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  for (let k = 0; left > 0; k = (k + 1) % order.length, left--) parts[order[k][1]] += 1;
+  const cents = parts.map((u) => u * 100);
+  cents[cents.indexOf(Math.max(...cents))] += total - units * 100;
+  return cents;
 }
 const cleanName = (s) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, 14);
 
@@ -68,7 +76,8 @@ export function buildPlan({ current, history = [], now = new Date() }) {
   }
   singles.sort((a, b) => a - b);
   const bigThreshold = Math.max(100000, Math.round((singles[Math.floor(singles.length * 0.95)] ?? 100000) / 10000) * 10000);
-  const isBig = (t) => t.amount >= bigThreshold || LUMPY.has(t.category);
+  // 큰 결제의 환불(음수)도 큰 지출 쪽으로 — 생활비에 더해지면 남은 날 계획이 부풀고 예비비는 계속 '쓴 것'으로 남는다
+  const isBig = (t) => Math.abs(t.amount) >= bigThreshold || LUMPY.has(t.category);
 
   const lifeByDate = new Map();
   const dayCat = new Map(); // 날짜 → 카테고리 → {amount, count, merchants}
@@ -79,7 +88,7 @@ export function buildPlan({ current, history = [], now = new Date() }) {
     for (const d of summary.byDay || []) { lifeByDate.set(d.date, 0); dowDays[dayOfWeek(d.date)]++; }
     for (const t of summary.transactions || []) {
       if (t.kind === 'returned' || isFixedTx(keys, t)) continue;
-      if (isBig(t)) { if (t.amount > 0) bigTotal += t.amount; continue; }
+      if (isBig(t)) { bigTotal += t.amount; continue; } // 환불은 빼서(순액)
       lifeByDate.set(t.date, (lifeByDate.get(t.date) ?? 0) + t.amount);
       if (t.amount <= 0) continue;
       const cats = dayCat.get(t.date) ?? new Map();
@@ -139,10 +148,14 @@ export function buildPlan({ current, history = [], now = new Date() }) {
   };
   const fixedByDate = new Map();
   const fixedUndated = [];
+  const todayDay = today.startsWith(month) ? Number(today.slice(8)) : 0;
   for (const f of current.fixedExpenses || []) {
-    const day = f.status === 'paid' && f.date ? Number(f.date.slice(8)) : lastDay(f.name);
-    const item = { name: f.name, amount: f.amount ?? 0, paid: f.status === 'paid' };
+    const paid = f.status === 'paid';
+    let day = paid && f.date ? Number(f.date.slice(8)) : lastDay(f.name);
+    const item = { name: f.name, amount: f.amount ?? 0, paid };
     if (!day) { fixedUndated.push(item); continue; }
+    // 예정일이 지났는데 아직 안 나간 고정비는 지난 날 카드에 묻히지 않게 오늘 카드로(원래 예정일은 dueDay)
+    if (!paid && todayDay && day < todayDay) { item.overdue = true; item.dueDay = day; day = todayDay; }
     const ymd = `${month}-${String(day).padStart(2, '0')}`;
     fixedByDate.set(ymd, [...(fixedByDate.get(ymd) ?? []), item]);
   }
@@ -212,6 +225,9 @@ export function buildPlan({ current, history = [], now = new Date() }) {
     month, budget, budgetSuggested: !(current.budget > 0), fixedTotal, reserve, reserveUsed: bigUsed, life,
     spentLife: spentBefore + (actualLife.get(today) ?? 0), remaining, bigThreshold,
     fixedUndated, days, warnings,
+    // 하루 생활비 — 계획(생활비 ÷ 이달 날수) · 평소(지난 달들 하루 평균) · 남은 날 하루(남은 생활비 ÷ 남은 날)
+    daily: { plan: Math.round(life / daysInMonth), usual: Math.round(overall),
+      left: restDays.length ? Math.round(remaining / restDays.length) : 0, months: hist.length },
     basis: { months: hist.map((h) => h.month), dayAverage: Math.round(overall),
       weekdayWeights: dowWeight.map((w) => Math.round(w * 100) / 100), partWeights: partWeight.map((w) => Math.round(w * 100) / 100) },
   };

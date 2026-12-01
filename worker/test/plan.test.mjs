@@ -63,3 +63,35 @@ test('계획: 예산이 고정비보다 작으면 숨기지 않고 알린다', (
   assert.equal(p.life, 0);
   assert.match(p.warnings.join(' '), /고정비/);
 });
+
+test('계획: 남은 생활비가 아주 적어도 음수인 날이 없고 합은 정확하다', async () => {
+  const { splitExact } = await import('../src/plan.js');
+  for (const [total, n] of [[150, 3], [1450, 29], [99, 5], [0, 4], [1000000, 31], [123456, 7]]) {
+    const w = Array.from({ length: n }, (_, i) => 0.5 + (i % 7) / 5);
+    const parts = splitExact(total, w);
+    assert.equal(parts.reduce((s, v) => s + v, 0), total, `${total}/${n}`);
+    assert.ok(parts.every((v) => v >= 0), `${total}/${n}: ${parts}`);
+  }
+});
+
+test('계획: 큰 결제의 환불은 생활비가 아니라 예비비로 돌아간다', () => {
+  const now = new Date('2026-12-10T21:00:00+09:00');
+  const recs = [tx('2026-12-03', 400000, '가전몰', '쇼핑'), tx('2026-12-06', -400000, '가전몰', '쇼핑'), tx('2026-12-04', 20000, '쿠팡', '쇼핑')];
+  const p = buildPlan({ current: buildSummary(recs, { now, budget: 1500000 }), history: [{ month: '2026-11', summary: nov }], now });
+  assert.equal(p.reserveUsed, 0, '샀다가 환불한 큰 결제는 예비비를 안 쓴 셈');
+  assert.equal(p.spentLife, 20000, '환불이 생활비를 늘리지 않는다');
+});
+
+test('계획: 예정일이 지났는데 안 나간 고정비는 오늘 카드에, 하루 생활비 계획·평소 비교', () => {
+  const rules = [{ merchant: '넷플릭스', amount: 13500 }];
+  const novWithFixed = buildSummary([...novRecords, tx('2026-11-05', 13500, '넷플릭스', '구독')], { now: NOV_END, fixedRules: rules });
+  const now = new Date('2026-12-10T21:00:00+09:00');
+  const dec = buildSummary([], { now, budget: 1000000, fixedRules: rules });
+  const p = buildPlan({ current: dec, history: [{ month: '2026-11', summary: novWithFixed }], now });
+  const todayFixed = p.days.find((d) => d.date === '2026-12-10').fixed;
+  assert.deepEqual(todayFixed.map((f) => [f.name, f.overdue, f.dueDay]), [['넷플릭스', true, 5]]);
+  assert.equal(p.days.find((d) => d.date === '2026-12-05').fixed.length, 0);
+  assert.equal(p.daily.plan, Math.round(p.life / 31));
+  assert.ok(p.daily.usual > 0);
+  assert.equal(p.daily.left, Math.round(p.remaining / 22));
+});

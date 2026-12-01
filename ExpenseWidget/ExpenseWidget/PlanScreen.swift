@@ -8,7 +8,11 @@ import SwiftUI
 
 struct PlanScreen: View {
     let plan: MonthPlan
+    /// 제안 예산을 그대로 이번 달 예산으로 정하기(설정 화면과 같은 저장) — 저장되면 서버가 다시 짠 계획이 바로 들어온다
+    var onAdoptBudget: ((Int) async throws -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @State private var adopting = false
+    @State private var adoptError: String?
 
     private var monthNumber: Int { Int(plan.month.suffix(2)) ?? 0 }
     private var todayDate: String? { plan.days.first { $0.state == "today" }?.date }
@@ -41,6 +45,64 @@ struct PlanScreen: View {
         }
     }
 
+    /// 예산을 안 정했을 때: 제안 금액을 그대로 이번 달 예산으로 — 그래야 메인 화면의 예산·초과 페이스도 같은 기준이 된다
+    private var adoptBudget: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let onAdoptBudget {
+                Button {
+                    adopting = true
+                    adoptError = nil
+                    Task {
+                        do { try await onAdoptBudget(plan.budget) } catch { adoptError = error.localizedDescription }
+                        adopting = false
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        if adopting { ProgressView().controlSize(.small) }
+                        Text("\(Won.compact(plan.budget))으로 이번 달 예산 정하기")
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(adopting)
+            }
+            Text("다른 금액은 설정(⚙︎)에서 — 정한 예산에 맞춰 다시 짜요")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            if let adoptError {
+                Text(adoptError).font(.caption2).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    /// 하루 생활비: 계획 vs 평소(지난 달들) — 예산이 얼마나 빡빡한지 한눈에
+    private func dailyCompare(_ daily: MonthPlan.Daily) -> some View {
+        let diff = Double(daily.plan - daily.usual) / Double(daily.usual)
+        let pct = Int((abs(diff) * 100).rounded())
+        let tight = diff < -0.05
+        return VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 4) {
+                Text("하루 \(Won.compact(daily.plan))")
+                    .fontWeight(.semibold)
+                Text("· 평소 \(Won.compact(daily.usual))")
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                Text(tight ? "\(pct)% 줄이기" : diff > 0.05 ? "\(pct)% 여유" : "평소만큼")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(tight ? (pct >= 40 ? Color.orange : Color.accentColor) : Color.green)
+            }
+            .font(.caption)
+            .monospacedDigit()
+            if daily.left != daily.plan, plan.today != nil {
+                Text("남은 날은 하루 \(Won.compact(daily.left))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+            }
+        }
+    }
+
     private var summaryCard: some View {
         MonoCard(label: "\(monthNumber)월 예산", tag: plan.budgetSuggested == true ? "제안 · 최근 3개월의 90%" : "내가 정한 예산") {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
@@ -50,9 +112,7 @@ struct PlanScreen: View {
                 Text("원").font(.callout).foregroundStyle(.secondary)
             }
             if plan.budgetSuggested == true {
-                Text("설정(⚙︎)에서 이번 달 예산을 정하면 그 금액에 맞춰 다시 짜요")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                adoptBudget
             }
             ForEach(plan.warnings ?? [], id: \.self) { warning in
                 WarningBox(text: warning, systemImage: "exclamationmark.triangle")
@@ -63,6 +123,9 @@ struct PlanScreen: View {
                 StatCell(label: "큰 지출 예비비", value: Won.compact(plan.reserve))
                 Divider().frame(height: 30)
                 StatCell(label: "하루하루 생활비", value: Won.compact(plan.life))
+            }
+            if let daily = plan.daily, daily.plan > 0, daily.usual > 0 {
+                dailyCompare(daily)
             }
             if let spent = plan.spentLife {
                 VStack(alignment: .leading, spacing: 6) {
@@ -137,11 +200,15 @@ struct PlanDayCard: View {
             }
             ForEach(day.fixed ?? []) { f in
                 HStack(spacing: 8) {
-                    Image(systemName: f.paid == true ? "checkmark.circle.fill" : "pin")
+                    Image(systemName: f.paid == true ? "checkmark.circle.fill" : f.overdue == true ? "clock.badge.exclamationmark" : "pin")
                         .font(.caption2)
-                        .foregroundStyle(f.paid == true ? Color.green : Color.secondary)
-                    Text(f.name).font(.footnote)
-                    Text("고정비").font(.caption2).foregroundStyle(.secondary)
+                        .foregroundStyle(f.paid == true ? Color.green : f.overdue == true ? Color.orange : Color.secondary)
+                    Text(f.name).font(.footnote).lineLimit(1)
+                    if f.overdue == true, let due = f.dueDay {
+                        Text("\(due)일 예정 · 아직 안 나감").font(.caption2).foregroundStyle(.orange)
+                    } else {
+                        Text("고정비").font(.caption2).foregroundStyle(.secondary)
+                    }
                     Spacer(minLength: 6)
                     Text(Won.plain(f.amount)).font(.footnote).monospacedDigit()
                 }

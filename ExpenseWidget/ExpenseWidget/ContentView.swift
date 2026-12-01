@@ -226,7 +226,9 @@ struct ContentView: View {
                         case .months:
                             MonthsScreen(model: model)
                         case .plan:
-                            if let plan = model.summary?.plan { PlanScreen(plan: plan) }
+                            if let plan = model.summary?.plan {
+                                PlanScreen(plan: plan, onAdoptBudget: { try await model.saveBudget($0) })
+                            }
                         case .deposits:
                             DepositsScreen(model: model)
                         case .fixed:
@@ -270,7 +272,8 @@ struct ContentView: View {
         if let summary = model.displayed {
             SummaryScreen(summary: summary, model: model,
                           onSetBudget: { open(.budget) },
-                          onOpenMonths: { open(.months) })
+                          onOpenMonths: { open(.months) },
+                          onOpenPlan: hasPlan ? { open(.plan) } : nil)
         } else if !SharedStore.shared.isConfigured {
             LoadFailedScreen(message: APIError.notConfigured.errorDescription ?? "",
                              retry: { Task { await model.load() } },

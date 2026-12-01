@@ -498,6 +498,18 @@ nonisolated struct MonthPlan: Codable, Equatable {
     var days: [PlanDay]
     /// 정해 둔 예산으로 계획이 안 되는 경우(예산 < 고정비, 생활비를 다 씀, 큰 지출이 예비비 초과) — 화면에 그대로 띄운다
     var warnings: [String]?
+    /// 하루 생활비 — 계획(생활비 ÷ 이달 날수) · 평소(지난 달들 하루 평균) · 남은 날 하루
+    var daily: Daily?
+
+    nonisolated struct Daily: Codable, Equatable {
+        var plan: Int
+        var usual: Int
+        var left: Int
+        var months: Int?
+    }
+
+    /// 오늘 카드(이번 달 계획을 보는 중일 때만 있음)
+    var today: PlanDay? { days.first { $0.state == "today" } }
 
     nonisolated struct PlanDay: Codable, Equatable, Identifiable {
         var date: String
@@ -529,6 +541,9 @@ nonisolated struct MonthPlan: Codable, Equatable {
         var name: String
         var amount: Int
         var paid: Bool?
+        /// 예정일(dueDay)이 지났는데 아직 안 나가서 오늘 카드로 옮겨 온 고정비
+        var overdue: Bool?
+        var dueDay: Int?
         var id: String { name }
     }
 

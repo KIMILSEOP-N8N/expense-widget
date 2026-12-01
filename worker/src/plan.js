@@ -232,3 +232,55 @@ export function buildPlan({ current, history = [], now = new Date() }) {
       weekdayWeights: dowWeight.map((w) => Math.round(w * 100) / 100), partWeights: partWeight.map((w) => Math.round(w * 100) / 100) },
   };
 }
+
+// ── 결제 직후 알림 문구 ──
+// 2026-12-01 사용자(고도화 2번): 결제 문자가 들어오면 단축어가 서버 응답의 `notice`를 「알림 보기」로 띄운다 —
+// "쿠팡 12,000원 · 오늘 3,800원 남음 · 이번 달 생활비 62.3만 남음". 계획(plan)이 없으면 예산·합계로.
+const noticeWon = (v) => `${Math.abs(Math.round(v)).toLocaleString('en-US')}원`;
+/** 앱의 Won.compact와 같은 모양: 1만 이상은 "62.3만", 아래는 "3,800원" */
+const noticeShort = (v) => {
+  const a = Math.abs(Math.round(v));
+  const s = a >= 10000 ? `${String(Math.round(a / 1000) / 10).replace(/\.0$/, '')}만` : `${a.toLocaleString('en-US')}원`;
+  return v < 0 ? `-${s}` : s;
+};
+
+/**
+ * 결제 한 건이 반영된 뒤의 요약으로 알림 한 줄을 만든다.
+ * @param {object} summary 그 결제를 넣고 다시 계산한 이번 달 요약(summarizeLedger 결과, plan 포함)
+ * @param {object} rec 방금 들어온 결제(문자 레코드)
+ */
+export function paymentNotice(summary, rec, now = new Date()) {
+  const name = cleanName(rec.merchant) || '결제';
+  const head = `${name} ${rec.amount < 0 ? '취소 ' : ''}${noticeWon(rec.amount)}`;
+  const fixed = (summary.fixedExpenses || []).find((f) => f.status === 'paid' && f.date === rec.date && f.amount === rec.amount);
+  if (fixed) return `${head} · 고정비(${fixed.name})`;
+  const p = summary.plan;
+  const today = kstParts(now).ymd;
+  const t = p?.days?.find((d) => d.date === today);
+  if (!p || !t) {
+    return summary.budget > 0
+      ? `${head} · 이번 달 예산 ${noticeShort(summary.budgetRemaining ?? summary.budget - summary.total)} 남음`
+      : `${head} · 이번 달 ${noticeShort(summary.total)}`;
+  }
+  if (Math.abs(rec.amount) >= (p.bigThreshold ?? Infinity)) {
+    const left = p.reserve - (p.reserveUsed ?? 0);
+    return left >= 0
+      ? `${head} · 큰 지출 → 예비비 ${noticeShort(left)} 남음`
+      : `${head} · 큰 지출이 예비비보다 ${noticeShort(-left)} 많아서 남은 날 생활비에서 줄여요`;
+  }
+  const spentToday = t.actual ?? 0;
+  const todayLeft = t.planned - spentToday;
+  const monthLeft = (p.remaining ?? 0) - spentToday;           // 오늘 쓴 것까지 뺀 이번 달 남은 생활비
+  const restDays = p.days.filter((d) => d.date > today).length;
+  const todayPart = todayLeft >= 0 ? `오늘 ${noticeShort(todayLeft)} 남음` : `오늘 계획보다 ${noticeShort(-todayLeft)} 넘음`;
+  let monthPart;
+  if (monthLeft < 0) monthPart = `이번 달 생활비 ${noticeShort(-monthLeft)} 넘음`;
+  else if (todayLeft < 0 && restDays) monthPart = `내일부터 하루 ${noticeShort(monthLeft / restDays)}`;
+  else monthPart = `이번 달 생활비 ${noticeShort(monthLeft)} 남음`;
+  return `${head} · ${todayPart} · ${monthPart}`;
+}
+
+/** 입금 문자 알림 — 친구가 보낸 돈이면 앱에서 체크해야 지출에서 빠진다 */
+export function depositNotice(rec) {
+  return `입금 ${noticeWon(rec.amount)}${rec.merchant ? ` (${cleanName(rec.merchant)})` : ''} · 돌려받은 돈이면 앱 「받은 돈」에서 체크`;
+}

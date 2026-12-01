@@ -61,10 +61,11 @@ function smsContext(helpers, dryRun) {
     // 예산은 앱에서 정해 원장에 저장된 설정(ledger.budgetConfig)으로 — 달이 바뀌었으면 여기서도 0이 된다
     const budget = budgetFor(ledger.budgetConfig ?? {});
     if (dryRun) {
-      const totalIfSaved = result.kind === 'record'
-        ? summarizeLedger({ ...ledger, smsRecords: [...(ledger.smsRecords || []), result.record] }, { budget }).total
+      const would = result.kind === 'record'
+        ? summarizeLedger({ ...ledger, smsRecords: [...(ledger.smsRecords || []), result.record] }, { budget })
         : null;
-      return { status: 200, body: { ok: true, dryRun: true, result, totalIfSaved } };
+      const notice = would ? paymentNotice(would, result.record) : result.kind === 'deposit' ? depositNotice(result.record) : undefined;
+      return { status: 200, body: { ok: true, dryRun: true, result, totalIfSaved: would ? would.total : null, notice } };
     }
     if (result.kind === 'cardBill') {
       // 카드대금 안내 — 지출이 아니라, 같은 금액의 계좌 출금 문자를 카드대금으로 알아보는 데 쓴다(merge.js)
@@ -85,7 +86,7 @@ function smsContext(helpers, dryRun) {
       ledger.smsDeposits = deps;
       sd.ledger = ledger;
       sd.cachedSummary = summarizeLedger(ledger, { budget, inbox: sd.smsInbox || [] });
-      return { status: 200, body: { ok: true, parsed: true, deposit: true, amount: d.amount, merchant: d.merchant } };
+      return { status: 200, body: { ok: true, parsed: true, deposit: true, amount: d.amount, merchant: d.merchant, notice: depositNotice(d) } };
     }
     if (result.kind !== 'record') return { status: 200, body: { ok: true, parsed: false, reason: result.reason } };
     const r = result.record;
@@ -95,7 +96,10 @@ function smsContext(helpers, dryRun) {
     sd.ledger = ledger;
     const summary = summarizeLedger(ledger, { budget, inbox: sd.smsInbox || [] });
     sd.cachedSummary = summary;
-    return { status: 200, body: { ok: true, parsed: true, ai: !!r.aiParsed, amount: r.amount, merchant: r.merchant, source: r.source, total: summary.total } };
+    // notice: 단축어가 「알림 보기」로 띄우는 한 줄(오늘·이번 달 남은 돈) — 실패해도 문자 저장엔 영향 없게
+    let notice;
+    try { notice = paymentNotice(summary, r); } catch (e) { notice = undefined; }
+    return { status: 200, body: { ok: true, parsed: true, ai: !!r.aiParsed, amount: r.amount, merchant: r.merchant, source: r.source, total: summary.total, notice } };
   }
 
   return { sd, resolveFx, logInbox, updateInbox, label, finish };

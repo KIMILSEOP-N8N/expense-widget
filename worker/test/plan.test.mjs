@@ -95,3 +95,33 @@ test('계획: 예정일이 지났는데 안 나간 고정비는 오늘 카드에
   assert.ok(p.daily.usual > 0);
   assert.equal(p.daily.left, Math.round(p.remaining / 22));
 });
+
+test('결제 알림 문구: 오늘 남은 돈·이번 달 남은 생활비, 넘으면 내일부터 하루, 큰 지출은 예비비, 계획 없으면 예산', async () => {
+  const { paymentNotice, depositNotice } = await import('../src/plan.js');
+  const { summarizeLedger } = await import('../src/merge.js');
+  const now = new Date('2026-12-10T12:30:00+09:00');
+  const histRecs = novRecords.map((r) => ({ ...r, origin: 'banksalad' }));
+  const ledger = (sms) => ({ records: histRecs, smsRecords: sms, coverageStart: '2026-11-01', exportedAt: '2026-12-10T00:00:00Z',
+    lastRange: { start: '2026-11-01', end: '2026-11-30' }, coverage: [{ start: '2026-11-01', end: '2026-11-30' }] });
+  const pay = (amount, merchant = '일커피') => ({ date: '2026-12-10', time: '12:20', amount, merchant, source: '현대카드', kind: 'card', installment: 0, origin: 'sms' });
+
+  const small = pay(4500);
+  const s1 = summarizeLedger(ledger([small]), { budget: 3000000, now });
+  assert.ok(s1.plan, '지난 달이 있으면 계획이 붙는다');
+  const n1 = paymentNotice(s1, small, now);
+  assert.match(n1, /^일커피 4,500원 · 오늘 .+ 남음 · 이번 달 생활비 .+만 남음$/);
+
+  const lots = pay(200000 - 1, '오마카세');
+  const s2 = summarizeLedger(ledger([lots]), { budget: 1500000, now });
+  const n2 = paymentNotice(s2, lots, now);
+  assert.match(n2, s2.plan.bigThreshold <= lots.amount ? /큰 지출/ : /오늘 계획보다 .+ 넘음 · (내일부터 하루|이번 달 생활비)/);
+
+  const big = pay(500000, '가전몰');
+  const s3 = summarizeLedger(ledger([big]), { budget: 1500000, now });
+  assert.match(paymentNotice(s3, big, now), /^가전몰 500,000원 · 큰 지출/);
+
+  const s4 = { budget: 0, total: 123456, fixedExpenses: [] };
+  assert.equal(paymentNotice(s4, small, now), '일커피 4,500원 · 이번 달 12.3만');
+  assert.equal(paymentNotice({ ...s4, budget: 1000000, budgetRemaining: 876544 }, pay(-4500), now), '일커피 취소 4,500원 · 이번 달 예산 87.7만 남음');
+  assert.equal(depositNotice({ amount: 30000, merchant: '이*규' }), '입금 30,000원 (이*규) · 돌려받은 돈이면 앱 「받은 돈」에서 체크');
+});
